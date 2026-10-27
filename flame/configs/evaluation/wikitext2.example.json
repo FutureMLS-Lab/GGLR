@@ -1,0 +1,23 @@
+{
+  "selected_run": {
+    "method": "direct-centered-query-radius-select-formal",
+    "checkpoint_path": "external/checkpoints/charlie-moe-gglr/checkpoint/step-63579",
+    "run_identity": "charlie-moe-wikitext2-evaluation"
+  },
+  "evaluation": {
+    "tokens_path": "external/wikitext2/charlie-moe-wikitext2-tokens.pt",
+    "device": "cuda",
+    "context_length": 4096,
+    "stride": 2048,
+    "max_windows": null,
+    "output_path": "external/wikitext2/charlie-moe-wikitext2-result.json"
+  },
+  "wandb": {
+    "mode": "offline",
+    "entity": "YOUR_WANDB_ENTITY",
+    "project": "YOUR_WANDB_PROJECT",
+    "group": "charlie-moe-wikitext2",
+    "job_type": "charlie-moe-wikitext2-evaluation",
+    "directory": "external/wikitext2"
+  }
+}

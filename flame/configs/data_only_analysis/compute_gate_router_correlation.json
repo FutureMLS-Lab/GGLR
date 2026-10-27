@@ -1,0 +1,10 @@
+{
+  "workflow_id": "charlie-moe-last-layer-gate-router-correlation-data",
+  "runs_manifest": "outputs/validation/charlie-moe-open-source-d004-h100-data/summary.json",
+  "run_group": "anonymous-moe-open-source-d004-h100-validation",
+  "layer": 15,
+  "expert_count": 32,
+  "device": "cuda",
+  "torch_threads": 4,
+  "output": "/path/to/outputs/gate-router-correlation.json"
+}

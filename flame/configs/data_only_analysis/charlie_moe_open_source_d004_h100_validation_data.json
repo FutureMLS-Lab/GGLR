@@ -1,0 +1,10 @@
+{
+  "workflow_id": "charlie-moe-open-source-d004-h100-validation-data",
+  "mode": "local",
+  "kubeconfig": "/path/to/kubeconfig.yaml",
+  "namespace": "YOUR_K8S_NAMESPACE",
+  "pod": "YOUR_K8S_POD",
+  "validation_root": "/path/to/validation",
+  "remote_python": "/path/to/python-env/bin/python",
+  "output_dir": "outputs/validation/charlie-moe-open-source-d004-h100-data"
+}

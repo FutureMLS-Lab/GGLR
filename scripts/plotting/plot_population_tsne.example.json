@@ -1,0 +1,7 @@
+{
+  "metrics": "../../external/results/controlled_figure2_metrics.json",
+  "cache_root": null,
+  "public_metrics": null,
+  "public_cache_root": null,
+  "output_dir": "../../outputs/charlie-moe-gglr-tsne-figures"
+}

@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gglr-moe"
+dynamic = ["version"]
+description = "Geometry-Guided Learnable Router for Mixture-of-Experts"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "flash-linear-attention",
+    "torch>=2.5",
+    "torchdata",
+    "torchao",
+    "torchtitan @ git+https://github.com/pytorch/torchtitan.git@0b44d4c",
+    "transformers==5.12.1",
+    "triton>=3.0",
+    "datasets>4.2.0",
+    "einops",
+    "ninja",
+    "wandb",
+    "tiktoken",
+    "tensorboard",
+    "numpy",
+    "PyYAML",
+]
+
+[project.optional-dependencies]
+training = ["sonic-moe==0.1.2.post1"]
+analysis = [
+    "matplotlib",
+    "pyarrow",
+    "scipy",
+    "scikit-learn",
+    "threadpoolctl",
+    "tomli",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "flame.__version__" }
+
+[tool.setuptools]
+py-modules = ["custom_metrics_formal_v1"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["flame", "flame.*", "custom_models", "custom_models.*", "custom_components", "custom_components.*", "scripts", "scripts.*", "configs", "configs.*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+flame = ["models/*.toml"]
+"*" = ["*.json", "*.yaml", "*.yml", "*.toml", "*.sh"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["*_private.*", "*_local.*"]

@@ -1,0 +1,8 @@
+{
+  "operation": "prepare_tokens",
+  "tokenization": {
+    "tokenizer_path": "external/tokenizer/DeepSeek-V3-0324",
+    "cache_dir": "external/huggingface",
+    "tokens_path": "external/wikitext2/charlie-moe-wikitext2-tokens.pt"
+  }
+}

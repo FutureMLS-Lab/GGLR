@@ -1,0 +1,10 @@
+{
+  "workflow_id": "charlie-moe-openweight-lastlayer-tsne-data",
+  "raw_inputs": [
+    "external/openweight/deepseek-layer42.npz",
+    "external/openweight/minimax-layer61.npz"
+  ],
+  "output_root": "outputs/openweight/lastlayer-tsne",
+  "direct_stem": "charlie-moe-openweight-lastlayer-tsne-p100",
+  "expert_count": 256
+}

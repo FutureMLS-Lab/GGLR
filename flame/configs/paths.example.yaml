@@ -1,0 +1,35 @@
+# Copy this file to a private, ignored paths YAML and replace only external mounts.
+# No credential, host-specific home path, or checkpoint path belongs in this file.
+remote_project_root: .
+python_env_path: external/python-env
+
+dataset:
+  root: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups
+  split: train
+
+tokenizer:
+  path: external/tokenizer/model
+
+experiment_output_root: outputs/reproduction
+output_weight_root: outputs/reproduction/checkpoint
+log_root: outputs/reproduction/logs
+metric_output_root: outputs/reproduction/metrics
+
+cache:
+  hf_home: cache/huggingface
+  hf_datasets: cache/huggingface/datasets
+  hf_hub: cache/huggingface/hub
+  transformers: cache/huggingface/transformers
+  torch_home: cache/torch
+  wandb_dir: outputs/reproduction/wandb
+  triton: cache/triton
+  quack: cache/quack
+  xdg: cache/xdg
+
+tmp_dir: outputs/reproduction/tmp
+environment:
+  cuda_visible_devices: "0"
+  fla_source_path: flame/3rdparty/flash-linear-attention
+  quack_compile_workers: "1"
+  triton_cache_per_rank: "1"
+schema_version: 1

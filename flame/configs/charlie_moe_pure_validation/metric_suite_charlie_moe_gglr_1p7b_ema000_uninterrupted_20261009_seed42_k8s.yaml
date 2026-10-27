@@ -1,0 +1,69 @@
+schema_version: 1
+canonical_identity: charlie-moe-gglr-1p7b-ablation-pure-data-validation
+file_safe_identity: charlie_moe_gglr_1p7b_ablation_pure_data_validation
+visible_prefix: charlie-moe-gglr-1p7b-ablation-pure-data-validation
+wandb:
+  entity: anonymous
+  project: reproduction
+  group: charlie-moe-gglr-1p7b-ablation-pure-data-validation
+  job_type: anonymous-moe-checkpoint-metrics-validation-full
+  mode: offline
+dataset_root: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups
+training_manifest: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups/training_files.txt
+validation_manifest: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups/validation_files.txt
+seq_len: 4096
+precision: bfloat16
+tokenizer_path: external/tokenizer/model
+runtime_compatibility:
+  hardware_class: NVIDIA H100
+  python_abi: "3.12"
+  torch_release: "2.7"
+  cuda_major: "12"
+launcher:
+  flame_root: .
+  fla_source_path: flame/3rdparty/flash-linear-attention
+  python_bin: python3
+  metric_output_root: outputs/validation
+  visible_devices: 0,1,2,3,4,5,6,7
+  gpu_count: 8
+  master_port: 29643
+  per_gpu_batch_size: 48
+  validation_tokens: 100000000
+  training_steps: 63579
+  num_workers: 2
+selected_run:
+  method: charlie-moe-gglr-1p7b-ema000
+  checkpoint_path: external/checkpoints/charlie-moe-gglr-1p7b-ablation-uninterrupted-20261009-ema000-seed42/step-63579
+  run_identity: charlie-moe-gglr-1p7b-ablation-pure-data-validation--charlie-moe-gglr-1p7b-ema000--step63579--checkpoint-metrics-validation--attempt-01
+per_gpu_batch_start: 48
+full_validation_tokens: 100000000
+validation_seed: 1234
+window_tokens: [65536]
+wandb_entity: anonymous
+wandb_project: reproduction
+wandb_group: charlie-moe-gglr-1p7b-ablation-pure-data-validation
+geometry:
+  world_size: 8
+  per_gpu_batch_size: 48
+  validation_shifted_targets: 12285
+  dispatch_input_rows: 12288
+  source_sequences: 3
+  sample_seed: 20260814
+  sample_tokens: 8192
+  category_shuffle_seed: 20260814
+method_contracts:
+  charlie-moe-gglr-1p7b-ema000:
+    family: formal_v3
+    trainer_module: flame.train_charlie_moe_gglr_1p7b_parameter_ablation_uninterrupted_20261009_k8s
+    model_config: configs/moe_transformer/charlie_moe_gglr_1p7b_ema000_uninterrupted_20261009_k8s.json
+    checkpoint_path: external
+    route_module: custom_models.moe_transformer.modeling_moe_transformer_charlie_moe_gglr_scaling_ablation_v1_k8s
+    route_attribute: hybrid_v3_forward_moe_with_bias
+    dispatch_module: custom_components.charlie_moe_direct_debug_centered_query_radius_select_formal_moe_load_balance_k8s
+    dispatch_attribute: moe_general_routing_inputs
+    dispatch_kind: routing_inputs
+    router_row_selector: module.moe.router.weight
+applicability:
+  pos: {status: NOT_RUN_MISSING_GOLD_LABELS}
+  capability: {status: NOT_RUN_MISSING_BENCHMARK}
+  ssi: {status: NOT_RUN_OUT_OF_SCOPE_REQUIRES_TRAINING}

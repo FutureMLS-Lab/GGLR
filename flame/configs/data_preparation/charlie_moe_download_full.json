@@ -1,0 +1,8 @@
+{
+  "old_root": null,
+  "output_root": "/path/to/charlie-moe-nemotron-raw",
+  "target_bytes": 100000000000,
+  "seed": 20260720,
+  "workers": 16,
+  "segment_count": 2
+}

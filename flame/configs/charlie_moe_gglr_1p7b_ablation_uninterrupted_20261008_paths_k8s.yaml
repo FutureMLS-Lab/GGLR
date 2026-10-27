@@ -1,0 +1,31 @@
+# Kubernetes H100 paths for charlie-moe D004 formal-v1 runs.
+remote_project_root: /path/to/GGLR
+python_env_path: /path/to/python-env
+
+environment:
+  fla_source_path: /path/to/GGLR/flame/3rdparty/flash-linear-attention
+
+dataset:
+  root: /path/to/nemotron_cc_v2_group_shuffle_seed42_64groups
+  split: train
+
+tokenizer:
+  path: /path/to/tokenizer
+
+experiment_output_root: /path/to/outputs
+output_weight_root: /path/to/outputs/checkpoint
+log_root: /path/to/outputs/logs
+metric_output_root: /path/to/outputs/metrics
+
+cache:
+  hf_home: /path/to/cache/hf_home
+  hf_datasets: /path/to/cache/hf_datasets
+  hf_hub: /path/to/cache/hf_hub
+  transformers: /path/to/cache/transformers
+  torch_home: /path/to/cache/torch_home
+  wandb_dir: /path/to/outputs/wandb
+  triton: /path/to/cache/triton
+  quack: /path/to/cache/quack
+  xdg: /path/to/cache/xdg
+
+tmp_dir: /path/to/tmp

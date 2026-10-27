@@ -1,0 +1,7 @@
+{
+  "workflow_id": "charlie-moe-expert-function-specialization-data",
+  "runs_manifest": "outputs/validation/charlie-moe-open-source-d004-h100-data/summary.json",
+  "run_groups": ["anonymous-moe-open-source-d004-h100-validation", "charlie-moe-gglr-1p7b-ablation-pure-data-validation"],
+  "layers": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  "output": "/path/to/outputs/expert-function-specialization.json"
+}

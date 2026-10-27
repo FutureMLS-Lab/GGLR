@@ -1,0 +1,41 @@
+{
+  "workflow_id": "charlie-moe-terminal-spatial-metrics-data",
+  "layer": 15,
+  "expert_count": 32,
+  "seed": 20260814,
+  "silhouette_sample_size": 2048,
+  "eo_neighbors": [10, 15, 50],
+  "output": "/path/to/outputs/mechanism-metrics.json",
+  "methods": [
+    {
+      "key": "gglr",
+      "label": "Centered Query Radius",
+      "source": "/path/to/validation/data/gglr",
+      "declared_experts": 32
+    },
+    {
+      "key": "aux",
+      "label": "Aux Loss",
+      "source": "/path/to/validation/data/aux",
+      "declared_experts": 32
+    },
+    {
+      "key": "raw",
+      "label": "Sign Bias Original",
+      "source": "/path/to/validation/data/raw",
+      "declared_experts": 32
+    },
+    {
+      "key": "norm",
+      "label": "Sign Bias Normalized",
+      "source": "/path/to/validation/data/norm",
+      "declared_experts": 32
+    },
+    {
+      "key": "kmeans",
+      "label": "Online K-Means",
+      "source": "/path/to/validation/data/kmeans",
+      "declared_experts": 32
+    }
+  ]
+}
