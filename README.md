@@ -1,406 +1,416 @@
-# GGLR — Geometry-Guided Learnable Router
+# Anonymous MoE paper reproduction package
 
-GGLR is a learnable router for mixture-of-experts language models. It selects
-experts using centered, radius-scaled input coordinates and combines task
-optimization with updates toward centered expert centroids. Expert computation
-and centroid statistics use the raw hidden states.
+This package accompanies the paper on the Geometry-Guided Learnable Router
+(GGLR) for mixture-of-experts models. It contains training and evaluation code,
+configuration templates, and compact data for selected figures. The commands
+below identify the external inputs each experiment needs and which reported
+results the included inputs can redraw.
 
-This repository provides GGLR training, baseline configurations, checkpoint
-evaluation and routing analysis on the Flame training backend. Existing internal
-module and configuration names are retained for checkpoint compatibility.
+The anonymous package consists of the Git-tracked tree. Use that tree for the
+t-SNE caches and other package files. Exclude local checkout overlays, including
+untracked t-SNE directory links, when collecting the package.
 
-## Methods
+![GGLR method overview](paper/iclr2027/figures/gglr_method.png)
 
-| Method | 1.7B training configuration |
-| --- | --- |
-| GGLR | [gglr.yaml](flame/configs/train/1p7b/gglr.yaml) |
-| Auxiliary-loss balancing | [auxiliary_loss.yaml](flame/configs/train/1p7b/auxiliary_loss.yaml) |
-| Sign Original / Loss-Free Balancing | [sign_original.yaml](flame/configs/train/1p7b/sign_original.yaml) |
-| Sign Normalized | [sign_normalized.yaml](flame/configs/train/1p7b/sign_normalized.yaml) |
-| Online K-means | [online_kmeans.yaml](flame/configs/train/1p7b/online_kmeans.yaml) |
+## Method identity
 
-The release also includes [six 1.7B ablations](flame/configs/train/ablation_1p7b/) and
-[five smoke configurations](flame/configs/train/smoke/).
+The revised paper compares eight methods. The formal YAMLs under
+`flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/` select the method
+and training settings.
 
-## Installation
+| Paper method | Method key | Clean run family |
+| --- | --- | --- |
+| Geometry-Guided Learnable Router | `direct-centered-query-radius-select-formal` | `gglr` |
+| Auxiliary-loss balancing | `aux-loss-paper-aligned` | `aux-loss-paper-aligned` |
+| Loss-Free Balancing / Sign Original | `sign-bias-original` | `sign-bias-original` |
+| LFB + gain normalization | `sign-bias-sigmoid-normalized` | `sign-bias-sigmoid-normalized` |
+| Online K-means | `online-kmeans-paper` | `online-kmeans-paper` |
+| Global-batch LBL | See `06_global_batch_lbl_formal.yaml` | |
+| Original LFB + SimBal | See [`07_original_lfb_simbal_formal.yaml`](flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/07_original_lfb_simbal_formal.yaml) | `original-lfb-simbal` |
+| AC with previous-layer MAD | See `08_adaptive_clustering_formal.yaml` | |
 
-Use Python 3.12 or newer and a CUDA-enabled PyTorch environment compatible
-with the selected kernels. The training dependencies specify Transformers
-5.12.1, SonicMoE 0.1.2.post1 and TorchTitan at revision `0b44d4c`. FlashAttention
-3 must be built separately with a matching `flash_attn_interface` module.
+The historical eight-H100 training used the `formal-v3` model family with 16
+MoE layers, 32 experts, top-2 routing, BF16 and SonicMoE. Each device processed
+24 sequences per microbatch with two gradient accumulation steps, for 384
+sequences per optimizer step. It used a 4,096-token context, 63,579 optimizer
+steps, Muon and AdamW, and a peak learning rate of 0.000713. The separate
+one-device smoke configuration uses batch 24, accumulation 16, five optimizer
+steps and offline W&B.
 
-Establish the CUDA/PyTorch environment first. The pinned
-[SonicMoE 0.1.2.post1 release](https://pypi.org/project/sonic-moe/0.1.2.post1/)
-specifies CUDA 12.9 or newer and PyTorch 2.7 or newer; the supplied FA3 recipes
-target Hopper-class hardware. Match the kernel builds to that environment.
+The revision repeats GGLR, Original LFB and LFB with gain normalization at
+seeds 43 and 44. The ablation study tests six changes to GGLR.
 
-Build FA3 in the selected CUDA/PyTorch environment before installing the
-training stack. The [official FlashAttention v2.7.4.post1 Hopper instructions](https://github.com/Dao-AILab/flash-attention/blob/v2.7.4.post1/README.md#flashattention-3-beta-release)
-document the top-level interface used here:
+- Keep half the optimizer displacement and remove the geometric displacement.
+- Remove population centering and radius scaling from selection while retaining
+  the moving-average centroid update and geometric update.
+- Set the mixing weight to 0.25 or 0.75. The default is 0.5.
+- Set the exponential moving-average retention to 0 or 0.5. The default is 0.99.
 
-```bash
-git clone --branch v2.7.4.post1 --recursive https://github.com/Dao-AILab/flash-attention.git
-cd flash-attention/hopper
-python setup.py install
-cd ../..
-```
+The ablation recipe filenames are
+`gglr_{no_geometry,no_centroid,lambda025,lambda075,ema000,ema050}_formal.yaml`
+under `flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/`. Each
+selects its matching model configuration and the seed-42 formal budget.
+The no-geometry recipe has launch and checkpoint-save evidence. The exact
+source revision loaded by that historical run remains unrecorded.
 
-This identifies an official interface source; select compatible CUDA, PyTorch
-and kernel builds for the target hardware. The release checks below did not
-build or validate a complete GPU environment.
+## Relative package layout
 
-Clone the project, then install the bundled Flash Linear Attention source and
-the GGLR backend with training and analysis dependencies:
+* `flame/` contains the reused model, router, trainer, data loader, optimizer,
+  checkpoint reader, validation and third-party FLA source.
+* `flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/` contains the
+  formal comparison, smoke and ablation YAMLs.
+* `flame/configs/anonymous_moe_open_source_clean_paths.example.yaml` supplies
+  placeholders for the dataset, tokenizer, Python environment and output paths.
+* `flame/configs/data_preparation/` holds the download and deterministic
+  seed-42 grouping and shuffle settings.
+* `flame/configs/anonymous_moe_open_source_d004_h100_validation/` holds the
+  D004 checkpoint evaluation YAMLs. They use checkpoint placeholders such as
+  `external/checkpoints/<method>/step-63579`.
+* `flame/configs/anonymous_moe_open_source_resume_validation_v1_geometric_atlas/metric_suite.yaml`
+  is the separate anonymous one-batch geometry-atlas contract used by the
+  corresponding validation wrapper; it is offline, relative-path based, and
+  does not include a private service identity.
+* `paper/iclr2027/figures/` contains the rendered paper figures shown here and
+  the result and population plotting scripts.
+* `paper/iclr2027/repro_data/` contains de-identified measured values for the
+  earlier five-method comparison and coordinates for the two t-SNE figures.
+  The compact figure data and metadata total 944,900 bytes, excluding the
+  manifest and preview images.
 
-```bash
-git clone https://github.com/gyy0592/GGLR.git
-cd GGLR
-python -m pip install -e flame/3rdparty/flash-linear-attention
-python -m pip install -e 'flame[training,analysis]'
-```
+## Install and prepare data
 
-The backend distribution is named `gglr-moe`; its Python modules retain the
-`flame` and `custom_models` names used by the original checkpoints. Built
-distributions include their required script helpers and configuration resources.
-
-The saved model configurations select the SonicMoE backend. These dependency
-specifications do not lock the complete environment; verify the CUDA, PyTorch
-and kernel builds on the target hardware before training.
-
-## Data and configuration
-
-Provide the NVIDIA Nemotron-CC-v2 data, ordered training and validation
-manifests, and the matching DeepSeek-V3 tokenizer files. D004 in existing
-filenames identifies the processed dataset version. Preserve the configured
-manifest order and tokenizer construction when reproducing those runs.
-
-Training uses two persistent YAML files: a [paths configuration](flame/configs/paths.example.yaml)
-for external inputs, the Python environment and output locations, and a run configuration
-for the method, model, seed, batch, training budget and logging settings. Keep
-private path configurations and credentials in ignored `.local/` storage or
-outside the working tree. Fill external placeholders before running; runtime settings belong in configuration
-files rather than command-line overrides.
-
-### Preparing the dataset
-
-The raw input is [NVIDIA Nemotron-CC-v2](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2).
-Download access requires an approved Hugging Face identity. Supply its token
-through `HF_TOKEN`, keeping credentials outside configuration files.
-
-Copy the [full-download template](flame/configs/data_preparation/charlie_moe_download_full.json)
-and [parallel-preparation template](flame/configs/data_preparation/charlie_moe_shuffle_parallel.json)
-to local configuration files. Set the download `output_root`, use that directory
-as the preparation `input_root`, and choose a separate preparation `output_root`.
-After replacing the path placeholders, run from the repository root:
+Run from the package root. Create a Python 3.12 environment and install the
+dependencies for data preparation and plot redraws. Replace `VENV_DIR` with
+the path to your environment.
 
 ```bash
-python flame/scripts/download_anonymous_moe_d004_raw_continuation_runtime.py /absolute/path/download.json
-python flame/scripts/anonymous_moe_d004_group_row_shuffle_parallel_runtime.py /absolute/path/shuffle.json
+python3.12 -m venv VENV_DIR
+source VENV_DIR/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-The download configuration starts from an empty selection with `old_root: null`.
-It shuffles the official candidate list with seed 20260720, then selects two
-successive segments of at least 100,000,000,000 bytes each, retaining whole files.
-The raw `manifest.jsonl` records the actual selection; `download_status.jsonl`
-and `final_status.json` record download outcomes. The upstream revision is
-mutable `main`, so the recipe alone does not establish identical historical
-file contents or selection when the upstream candidate list changes.
-
-The preparation configuration uses seed 42, 64 groups and one validation group.
-It writes shuffled Parquet shards under `parquet/train/` and
-`parquet/validation/`, plus `training_files.txt`, `validation_files.txt` and
-`metadata.json`. Manifest paths are relative to their containing directory;
-the training loader consumes the saved order, tokenizes text and packs sequences.
-
-A [serial template](flame/configs/data_preparation/charlie_moe_shuffle_serial.json)
-uses the same data transformation through:
+For training and checkpoint-based evaluation, install the GPU dependencies in
+the same environment. The FlashAttention wheel below requires Linux x86-64,
+Python 3.12, PyTorch 2.7 and the C++11 ABI. The CuTe DSL runtime 4.4.0 requires
+a CUDA 12.9-capable driver.
 
 ```bash
-python flame/scripts/d003_group_row_shuffle_runtime.py /absolute/path/shuffle_serial.json
+python -m pip install --index-url https://download.pytorch.org/whl/cu128 'torch==2.7.1'
+python -m pip install 'torchdata==0.11.0' 'transformers==4.57.6' 'wandb==0.28.0' \
+  'cuda-python==12.9.5' 'sonic-moe==0.1.1' \
+  'torchtitan @ git+https://github.com/pytorch/torchtitan.git@0b44d4c' \
+  -e ./flame/3rdparty/flash-linear-attention
+python -m pip install 'https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.3/flash_attn-2.8.3+cu12torch2.7cxx11abiTRUE-cp312-cp312-linux_x86_64.whl'
 ```
 
-The [continuation template](flame/configs/data_preparation/charlie_moe_download_continuation.json)
-uses the same downloader with an existing raw `manifest.jsonl` in `old_root`.
-It downloads only the new segment into its `output_root`; prepare the full
-dataset from a root containing both the old and new selected files.
+The base dependency imports and Python 3.12 package resolution were checked
+locally. GPU installation and training were unrun. The exact historical
+SonicMoE source revision was unrecorded.
 
-## Training
-
-From the repository root, copy the path template and configure your data,
-tokenizer, Python environment, GPU devices and output directories:
+Request access to the gated dataset on Hugging Face and make your own
+`HF_TOKEN` available to the download process. Review the input, output and
+shuffle settings in the committed configs, then run download and shuffle in
+that order. [Nemotron-CC-v2 dataset card](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2)
 
 ```bash
-mkdir -p .local
-cp flame/configs/paths.example.yaml .local/paths.yaml
+python flame/scripts/download_anonymous_moe_d004_raw_continuation_runtime.py \
+  flame/configs/data_preparation/download_nemotron.json
+python flame/scripts/anonymous_moe_d004_group_row_shuffle_parallel_runtime.py \
+  flame/configs/data_preparation/shuffle_nemotron.json
 ```
 
-The Python environment path must contain `bin/python`. A five-update smoke
-configuration is available for each method; for GGLR:
+The seed-42 shuffle selects group 29 for validation and writes
+`data/nemotron-shuffled`. Keep `training_files.txt` and `validation_files.txt`
+at that root. They list the ordered shard paths relative to it. The training
+paths template points to `external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups`.
+For data prepared by the commands above, replace that placeholder in your
+copied `PATHS_PRIVATE.yaml` with the following settings and set `tokenizer.path`
+to the matching DeepSeek-V3-0324 tokenizer. Relative paths resolve from
+`remote_project_root`.
+
+```yaml
+remote_project_root: .
+dataset:
+  root: data/nemotron-shuffled
+  split: train
+```
+
+The downloader reads Hugging Face `main`, a mutable revision. Exact replay
+requires the original source shards from a verified source manifest or a
+pinned revision, and the original ordered training and validation manifests.
+Local checks verified config parsing and imports. Download, shuffle and packed
+data loading were unrun.
+
+## Local configuration checks and run entry
+
+Create your paths YAML outside the package. Fill in the dataset, tokenizer,
+Python environment and output paths, then check both persistent configs from
+the package root. Replace `PRIVATE_CONFIG_DIR` with your own directory.
 
 ```bash
-bash scripts/train.sh \
-  --paths-config .local/paths.yaml \
-  --run-config flame/configs/train/smoke/gglr.yaml
+cp flame/configs/anonymous_moe_open_source_clean_paths.example.yaml \
+   PRIVATE_CONFIG_DIR/PATHS_PRIVATE.yaml
+python flame/scripts/path_yaml_exports.py check \
+  PRIVATE_CONFIG_DIR/PATHS_PRIVATE.yaml
+python flame/scripts/formal_v3_run_yaml.py check \
+  flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/01_direct_sigmoid_normalized_lambda050_smoke.yaml
 ```
 
-For full 1.7B GGLR training, select the formal configuration:
+Provide credentials through your environment or service login. Run the smoke
+recipe with one GPU. It exercises five optimizer steps and uses offline W&B.
 
 ```bash
-bash scripts/train.sh \
-  --paths-config .local/paths.yaml \
-  --run-config flame/configs/train/1p7b/gglr.yaml
+training/anonymous_moe_open_source_clean_train.sh \
+  --paths-config PRIVATE_CONFIG_DIR/PATHS_PRIVATE.yaml \
+  --run-config flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/01_direct_sigmoid_normalized_lambda050_smoke.yaml
 ```
 
-CLI configuration paths and relative paths inside the paths YAML resolve from
-the invocation directory. Run these commands from the repository root, or use
-absolute paths. The run YAML's `model_config` resolves from the `flame/` backend
-directory, or accepts an absolute path.
-
-Each run YAML explicitly selects `launcher`, `trainer_module` and `seed`.
-Copying or renaming a run YAML does not select a different algorithm. Preserve
-these fields when adapting a configuration; update `model_config` if its model
-JSON moves. Training runs in the backend directory selected by the paths file.
-
-The 1.7B formal configuration uses 16 MoE layers, 32 experts, Top-2 routing,
-BF16 and SonicMoE. Its budget is 63,579 optimizer steps on eight GPUs, with
-per-GPU batch 24, gradient accumulation 2, effective global batch 384 and
-checkpoint interval 500. Five-step smoke configurations use checkpoint interval
-5 and offline W&B. Select the intended run YAML; retain its configured budget.
-
-The six [1.7B ablation configurations](flame/configs/train/ablation_1p7b/) cover
-No Centroid, No Geometry, mixing coefficient 0.25 or 0.75, and centroid EMA
-momentum 0 or 0.5, all at seed 42. They retain 63,579 optimizer steps and
-checkpoint interval 500. Configuration coverage does not establish that a
-new complete training run has been performed.
-
-## Evaluation and analysis
-
-Start from the [GGLR validation template](flame/configs/anonymous_moe_open_source_d004_h100_validation/metric_suite_anonymous_moe_centered_query_radius_full_runtime.yaml)
-or select the matching [baseline](flame/configs/anonymous_moe_open_source_d004_h100_validation/)
-or [1.7B ablation suite](flame/configs/charlie_moe_pure_validation/).
-Copy the selected YAML to `.local/validation.yaml` and bind the actual
-checkpoint, data manifests, tokenizer, Python executables, GPU layout and
-output directory.
-
-The validation entry loads the selected checkpoint, evaluates the configured
-validation budget and writes the paper's numerical and input-sample artifacts.
-Set `launcher.training_steps` to the original training plan: 63,579 for the
-supplied 1.7B recipes. Keep the method contract and metric definitions;
-choose the evaluation budget in the persistent configuration.
-
-Run from the repository root:
+Allocate eight GPUs through your scheduler for this GGLR formal recipe. Copy
+your filled `PATHS_PRIVATE.yaml` to `PRIVATE_CONFIG_DIR/PATHS_FORMAL_PRIVATE.yaml`.
+In the formal copy, set `environment.cuda_visible_devices` to the comma-separated
+list of your eight assigned devices, or remove that key if your scheduler already
+sets `CUDA_VISIBLE_DEVICES` for all eight. The template's `0` overrides the
+scheduler's device list and exposes only one GPU.
 
 ```bash
-bash flame/scripts/validate_charlie_moe_pure_data.sh .local/validation.yaml
+training/anonymous_moe_open_source_clean_train.sh \
+  --paths-config PRIVATE_CONFIG_DIR/PATHS_FORMAL_PRIVATE.yaml \
+  --run-config flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/01_direct_sigmoid_normalized_lambda050_formal.yaml
 ```
 
-`launcher.flame_root` denotes the repository root, with `.` suitable for this
-layout; `launcher.fla_source_path` is relative to it. Use repository-relative
-or absolute paths for data, checkpoint and outputs, and preserve the matching
-`selected_run.method`, checkpoint path and run identity.
+The public W&B wrapper reports four training metrics: `loss/lm_loss`,
+`maxvio_micro_batch_mean`, `maxvio_optimizer_batch_merged` and
+`maxvio_train_history_cumulative`.
 
-The configuration selects the method, checkpoint, dataset manifests, tokenizer,
-GPU layout, evaluation budget and output paths. Validation consumes external
-checkpoints and writes metric and geometry data without saving a checkpoint.
-Keep method, model scale, seed and checkpoint identities together when comparing
-results.
+## Validation, WikiText and figures
 
-The paper's evaluation reports D004 loss and perplexity, global and worst-layer
-MARD/MaxVio, normalized load entropy, and the per-layer p95 over complete,
-non-overlapping 65,536-token windows. Representation analysis uses sampled raw
-inputs for mean separation, explained fraction, Silhouette, expert-neighborhood
-overlap and Davies–Bouldin; learned router rows provide the router cosine
-comparison. Source specialization reports token-weighted and document-weighted
-normalized mutual information with a document-category shuffle reference.
-Gate correlation uses the actually selected token–expert pairs and standardizes
-router scores and expert gate responses within each expert.
+Validation is read-only and consumes a user's external checkpoint, data
+manifests and tokenizer. The method-specific YAMLs under
+`flame/configs/anonymous_moe_open_source_d004_h100_validation/` select the
+method, checkpoint placeholder, 8-GPU layout, 4,096-token sequence length,
+100M-target validation budget and offline W&B output. The launchers pass the
+selected YAML to the shared validation loader.
+
+```bash
+bash flame/scripts/validate_anonymous_moe_open_source_d004_h100_aux_loss_paper_aligned.sh
+bash flame/scripts/validate_anonymous_moe_open_source_d004_h100_sign_bias_original.sh
+bash flame/scripts/validate_anonymous_moe_open_source_d004_h100_sign_bias_sigmoid_normalized.sh
+bash flame/scripts/validate_anonymous_moe_open_source_d004_h100_online_kmeans_paper.sh
+bash flame/scripts/validate_anonymous_moe_open_source_d004_h100_centered_query_radius_runtime.sh
+```
+
+The launchers read the external paths and checkpoint locations from their
+configuration files. To set your own paths, copy the matching validation YAML,
+edit its inputs and pass it as the sole argument. For example, use the GGLR
+launcher with your copy of its YAML.
+
+```bash
+bash flame/scripts/validate_anonymous_moe_open_source_d004_h100_centered_query_radius_runtime.sh VALIDATION.yaml
+```
+
+The same launcher accepts the Global-batch LBL, AC and SimBal frozen-evaluation
+YAMLs. Select `metric_suite_global_batch_lbl.yaml`,
+`metric_suite_adaptive_clustering.yaml` or `metric_suite_original_lfb_simbal.yaml`
+from `flame/configs/anonymous_moe_open_source_d004_h100_validation/`. The loader
+parsed all eight seed-42 configurations locally.
+
+The paper's frozen held-out endpoint evaluation uses eight ranks, 48 sequences
+per rank, and 64 batches for 100,638,720 shifted targets.
+
+All 14 persisted configurations parsed. The validation source captures the
+expert outputs needed by the frozen Nemotron endpoint's artifact schema.
+Verification of that implementation was static. The eight-rank evaluation
+with the paper checkpoint and data was unrun.
 
 ### WikiText-2 perplexity
 
-Copy the [token-preparation configuration](flame/configs/evaluation/wikitext2_tokens.example.json)
-and [evaluation configuration](flame/configs/evaluation/wikitext2.example.json)
-to `.local/wikitext2_tokens.json` and `.local/wikitext2.json`, respectively.
-Bind the training-matched tokenizer and cache location in
-`tokenization`, then use the same file as `evaluation.tokens_path`. Set the
-selected checkpoint, output path and offline logging directory in the
-evaluation configuration. Create the chosen token/output parent directories
-before running.
-
-With the project installed, run from the repository root:
+Use a separate environment with `transformers==5.12.1` for WikiText-2. Set the
+matching tokenizer and data paths in `prepare.yaml` and the checkpoint path in
+the evaluation YAML. The example scores the seed-42 GGLR checkpoint. The
+directory also includes GGLR, Original LFB and normalized LFB YAMLs for seeds
+42–44.
 
 ```bash
-python -m flame.anonymous_moe_wikitext_ppl_config_runtime .local/wikitext2_tokens.json
-python -m flame.anonymous_moe_wikitext_ppl_config_runtime .local/wikitext2.json
+(
+  cd flame
+  python -m flame.anonymous_moe_wikitext_ppl_config_runtime configs/wikitext/prepare.yaml
+  python -m flame.anonymous_moe_wikitext_ppl_config_runtime configs/wikitext/gglr_seed42.yaml
+)
 ```
 
-The first configuration selects `operation: prepare_tokens` and reuses the
-existing cache producer. The second consumes the saved tokens and checkpoint;
-it uses a 4,096-token context, 2,048-token stride and frozen routing state.
-The recorded protocol constructs the tokenizer with `LlamaTokenizerFast`.
-Use repository-relative or absolute paths in these configurations. Token
-preparation and GPU scoring require their actual external inputs; the package
-checks did not regenerate the corpus or rerun checkpoint scoring.
+The paper preparation YAML disables added special tokens. With Transformers
+5.12.1, local CPU preparation produced 318,524 token IDs from 4,358 raw test
+rows, matching the archived target and window counts.
+Evaluation would score 318,523 shifted targets across 155 windows of 4,096
+tokens with stride 2,048 and frozen routing state. The generic training pin
+Transformers 4.57.6 selected a different tokenizer backend and produced
+288,923 targets. Checkpoint perplexity evaluation was unrun.
 
-### Routing and representation analysis
+### Zero-shot downstream evaluation
 
-Aggregate completed validation outputs with the
-[data-extraction configuration](flame/configs/data_only_analysis/charlie_moe_open_source_d004_h100_validation_data.json).
-Copy it to `.local/validation_data.json`, set `mode` to `local` and point
-`validation_root` at the validation output root. The existing extraction code
-writes `summary.json` and the per-run input artifacts under `output_dir`:
+The paper reports raw accuracy for HellaSwag, PIQA, ARC-Easy, ARC-Challenge and
+SST-2. It averages evaluation seeds 42–44 for each checkpoint, then averages
+training seeds 42–44 for GGLR and the two LFB variants. The other methods use
+training seed 42.
+
+The first run command writes 81 job YAMLs under `outputs/downstream/configs/`.
+Set the checkpoint and tokenizer paths before running a generated job. The
+second run command selects the main task group for GGLR at training and
+evaluation seed 42.
 
 ```bash
-python flame/scripts/extract_charlie_moe_open_source_d004_h100_validation_data.py .local/validation_data.json
+python -m pip install 'lm-eval[hf]==0.4.13'
+python validation/downstream/run.py validation/downstream/paper.yaml
+python validation/downstream/run.py outputs/downstream/configs/gglr-train42-eval42-main.yaml
 ```
 
-The gate-correlation and source-specialization templates read `summary.json`;
-the spatial-metric template selects the extracted per-run directories. Group
-selections must match the validation configuration's `wandb.group`; update
-those selections when renaming groups. Optional `mode: k8s` uses the
-configuration's Kubernetes and remote-Python bindings to aggregate remote outputs.
+The plan ran locally and matched all 210 expected method, training-seed,
+evaluation-seed and task combinations. Checkpoint inference was unrun. The
+archived GPU runs used PyTorch `2.7.0a0+79aa17489c.nv25.04`, CUDA 12.9,
+SonicMoE `0.1.2.post1`, Quack 0.4.1, Transformers 5.12.1 and NumPy 1.26.4.
+The historical GGLR job allocated over 100 GB of GPU memory.
 
-| Analysis | Script and configuration |
-| --- | --- |
-| Silhouette, expert-neighborhood overlap and Davies–Bouldin | [Script](flame/scripts/analysis/compute_seven_sc.py), [configuration](flame/configs/data_only_analysis/compute_seven_sc.json) |
-| Selected-expert gate-router correlation | [Script](flame/scripts/analysis/compute_gate_router_correlation.py), [configuration](flame/configs/data_only_analysis/compute_gate_router_correlation.json) |
-| Source specialization using normalized mutual information | [Script](flame/scripts/analysis/summarize_expert_function_specialization.py), [configuration](flame/configs/data_only_analysis/summarize_expert_function_specialization.json) |
+### Recompute public-model geometry
 
-Copy the selected JSON templates to `.local/`, bind their metric/checkpoint
-inputs and output paths, then run from the repository root:
+The capture configs select the paper's DeepSeek-V4-Flash and MiniMax-M2.7
+models and their native tokenizers. Set the input and output paths in the
+persistent configs, capture each model, then run the geometry analysis.
 
 ```bash
-python flame/scripts/analysis/compute_seven_sc.py .local/compute_seven_sc.json
-python flame/scripts/analysis/compute_gate_router_correlation.py .local/compute_gate_router_correlation.json
-python flame/scripts/analysis/summarize_expert_function_specialization.py .local/summarize_expert_function_specialization.json
+python validation/geometry/capture_public.py validation/geometry/deepseek-v4-flash.json
+python validation/geometry/capture_public.py validation/geometry/minimax-m2.7.json
+python validation/geometry/analyze.py validation/geometry/analysis.json
 ```
 
-These three tools take a positional configuration path. Their relative
-input/output paths resolve from the working directory; use repository-relative
-or absolute bindings when copying configurations into `.local/`.
+The public-model capture was unrun locally. It requires the matching weights,
+tokenizers, validation data and GPU resources. The analyzer ran on a separate
+archived gain-normalized LFB capture and returned different measurements from
+the paper. The available public-model archive lacks the per-layer inputs for
+the full analysis.
 
-These postprocessors require their configured inputs; they do not generate a
-training run or replace checkpoint evaluation.
+### Redraw measured figures and summarize results
 
-## Plotting
-
-Create projection caches with the
-[projection-data configuration](flame/configs/data_only_analysis/charlie_moe_openweight_lastlayer_tsne.json)
-and the existing producer:
+The plotting commands use the bundled compact `repro_data/` files. The first
+command wrote eight revised and retained result plots to `outputs/figures/`.
+The second rendered seven t-SNE panels in `paper/iclr2027/outputs/tsne/`.
+Both ran locally using the supplied values. The [paper README](paper/iclr2027/README.md)
+also documents the separate `--ledger` command for three earlier figures.
 
 ```bash
-python flame/scripts/project_charlie_moe_openweight_lastlayer_tsne.py .local/projection.json
+python3 paper/iclr2027/figures/plot_results.py
+python3 paper/iclr2027/figures/plot_population_tsne_latest_completed.py
 ```
 
-Copy that template to `.local/projection.json`. For the controlled comparison,
-set `raw_inputs` to the five validation-run directories containing the geometry
-JSON/PT artifacts and set `expert_count` to 32. For the public references, retain
-the matching NPZ inputs and expert count. Use separate `output_root` and
-`direct_stem` values for the two comparisons. These producer paths resolve from
-the working directory. It writes `{direct_stem}.json` and one projection NPZ
-per input; use that JSON as the corresponding renderer's metrics input.
-
-Figure rendering is separate from numerical metric production. Copy and edit
-the [result-figure configuration](scripts/plotting/plot_results.example.json)
-or [t-SNE configuration](scripts/plotting/plot_population_tsne.example.json),
-then run from the repository root:
+The downstream aggregator reproduced all 40 published accuracy cells from
+the bundled `recorded_accuracy.csv`. The efficiency summary recovered the
+published throughput and step times from the supplied timing logs.
 
 ```bash
-python scripts/plotting/plot_results.py /absolute/path/plot_results.json
-python scripts/plotting/plot_population_tsne_latest_completed.py /absolute/path/plot_tsne.json
+python validation/downstream/aggregate.py validation/downstream/table.yaml
+python training/efficiency/summarize.py
 ```
 
-Paths resolve relative to the configuration file. The result renderer reads
-an external Markdown results ledger through `ledger` and writes three bar-chart
-groups to `output_dir`. Its module docstring describes the required table
-headings and columns; the renderer does not fill in missing experimental data.
+After running the full downstream inference plan, aggregate the fresh
+`*-results.json` files written directly under `outputs/downstream/` with the
+separate config below. Fresh checkpoint inference and table generation were
+unrun locally.
 
-The t-SNE renderer reads `metrics` JSON and projection caches. Each metrics row
-provides `key`, `projection_cache` and
-`metrics.original.slot0_davies_bouldin`; each NPZ cache provides `coordinates`
-and either `actual_top2` or `recorded_routes`. Set `cache_root` when caches are
-not located relative to the metrics file. Optional `public_metrics` and
-`public_cache_root` add public-model reference panels; `public_metrics: null`
-renders only the controlled comparison. The script renders saved coordinates
-and metrics rather than recomputing them. Outputs include PNG/PDF figures and
-an expert-color mapping CSV. Manuscripts, original result ledgers and projection
-caches remain external inputs.
-
-## Repository layout
-
-```text
-GGLR/
-├── README.md
-├── LICENSE
-├── .gitignore
-├── scripts/
-│   ├── train.sh
-│   └── plotting/
-└── flame/
-    ├── pyproject.toml
-    ├── configs/              # data, training, model, validation and analysis settings
-    ├── scripts/              # data writers, launchers, postprocessing and analysis
-    ├── custom_models/        # model and configuration classes
-    ├── custom_components/    # routers, dispatch and optimizers
-    ├── flame/                # training loops, data loading and evaluation
-    └── 3rdparty/flash-linear-attention/
+```bash
+python validation/downstream/aggregate.py validation/downstream/table_fresh.yaml
 ```
 
-The root training script provides the project entry point. The `flame/` tree
-contains the reused training backend, model and router implementations,
-configurations, evaluation and analysis tools, and bundled Flash Linear Attention.
+## Result-to-command map
 
-## Source code map
+| Paper result | Producer and required input | Public command status |
+|---|---|---|
+| Eight-method benchmark and seed repeats | Formal training with the matching data and tokenizer for each method and seed | All eight seed-42 formal recipes and both LFB variants at seed 43 are included. Four repeat-seed recipes remain unavailable. Local formal training was unrun. |
+| Held-out endpoint loss and perplexity, load, geometry, and source association | Matching validation launcher and metric YAML, prepared data, tokenizer and step-63,579 checkpoint | All eight seed-42 and six repeat-seed YAMLs parsed in the validation loader. Checkpoint-dependent evaluation was unrun. |
+| WikiText-2 perplexity | The WikiText YAMLs and module command above, with matching tokenizer, token cache and checkpoint | CPU preparation matched the archived target and window counts. Perplexity evaluation was unrun. |
+| Downstream HellaSwag, PIQA, ARC-Easy, ARC-Challenge and SST-2 | `run.py` with the persisted plan or an individual GPU job, and `aggregate.py` with the measured scores | Job generation and table aggregation ran. Checkpoint inference was unrun. |
+| Six GGLR ablations | Formal recipes listed above with the matching tokenizer and prepared training data. Endpoint evaluation also needs each matching checkpoint. | Training YAMLs are included. Local training and checkpoint evaluation were unrun. |
+| 100-step GGLR versus Original LFB efficiency comparison | `training/efficiency/summarize.py` with measured step logs. Exact training replay requires four B200 GPUs and the timed diagnostics used in the historical runs. | The log summary recovered the paper values. Training replay was unrun. |
+| Earlier five-method quality/load and geometry figures | `plot_results.py` and the package ledger | The command redrew the measured values locally. |
+| Controlled and public-model population geometry, t-SNE and normalized mutual information (NMI) | Compact metrics and t-SNE coordinates for redraws. Matching weights, layer captures, data and analysis settings for recomputing the measurements. | t-SNE redraw ran. Recomputing the measurements on the paper inputs remains unverified. |
 
-The repository includes the implementations behind the launchers:
+Pass `07_original_lfb_simbal_formal.yaml` from the formal training directory to
+the shared Bash launcher. The recipe selects `flame.train_simbal` with the
+existing SimBal model JSON, the original router QR initialization and the router
+orthogonality loss. Configuration parsing, model and trainer selection, Bash
+syntax, Python compilation and scheduler resolution passed local checks. An
+eight-H100 formal run and a paired numerical comparison with the historical
+trainer were unrun. The archived run force-saved the checkpoint at decay step
+57,221 and excluded it from long-term retention. The public formal policy
+retains that checkpoint.
 
-| Component | Implementation |
-| --- | --- |
-| Raw data download and file selection | [`download_anonymous_moe_d004_raw_continuation_runtime.py`](flame/scripts/download_anonymous_moe_d004_raw_continuation_runtime.py) |
-| Dataset partitioning, row shuffle and Parquet/manifest writing | [Parallel producer](flame/scripts/anonymous_moe_d004_group_row_shuffle_parallel_runtime.py), [serial producer and shared definitions](flame/scripts/d003_group_row_shuffle_runtime.py) |
-| Data reading, tokenization and sequence packing | [`data.py`](flame/flame/data.py); [evaluation document provenance](flame/flame/formal_v3_checkpoint_metric_data.py) |
-| GGLR training loop | [GGLR trainer](flame/flame/train_anonymous_moe_direct_debug_centered_query_radius_select_formal_runtime.py); [1.7B ablation training loop](flame/flame/train_charlie_moe_gglr_scaling_ablation_v1_k8s.py) |
-| Baseline training loop | [`train_formal_v3.py`](flame/flame/train_formal_v3.py); [auxiliary-loss registration](flame/flame/train_formal_v3_aux_loss_paper_aligned.py) |
-| Model structure and routing | [Model/configuration classes](flame/custom_models/moe_transformer/); [GGLR model](flame/custom_models/moe_transformer/modeling_moe_transformer_anonymous_moe_direct_debug_centered_query_radius_select_formal_runtime.py); [GGLR routing and centroid updates](flame/custom_components/anonymous_moe_direct_debug_centered_query_radius_select_formal_moe_load_balance_runtime.py) |
-| Optimizer implementation | [`optimizer.py`](flame/custom_components/optimizer.py) |
-| Checkpoint evaluation | [Configuration-driven validation entry](flame/flame/train_charlie_moe_pure_validation_runtime.py), [checkpoint loading and evaluation](flame/flame/train_anonymous_moe_open_source_resume_validation_v1_checkpoint_metrics.py) |
-| Validation metric and geometry computation | [`formal_v3_checkpoint_metrics.py`](flame/flame/formal_v3_checkpoint_metrics.py), [`formal_v3_geometric_atlas.py`](flame/flame/formal_v3_geometric_atlas.py) |
-| Numerical analysis | [`flame/scripts/analysis/`](flame/scripts/analysis/) |
-| Figure rendering | [`scripts/plotting/`](scripts/plotting/) |
+Use `05_original_formal_seed43.yaml` and `02_normalized_formal_seed43.yaml` in
+the formal training directory for the Original LFB and normalized LFB repeats
+under the current checkpoint policy. Both archived seed-43 runs saved a
+checkpoint at decay step 57,221. The Original LFB checkpoint was later removed
+from the training filesystem. The archived GGLR seeds 43–44,
+Original LFB seed 44 and normalized LFB seed 44 recipes omitted that forced
+save. Replaying that legacy checkpoint behavior requires explicit authorization.
 
-Training constructs the configured model and updates its parameters. Validation
-loads an external checkpoint and writes metrics and geometry artifacts. Analysis
-and plotting consume those artifacts separately; they do not retrain the model.
+For the six frozen repeats, use the shared validation launcher with
+`metric_suite_{gglr,original,normalized}_seed{43,44}.yaml` in the validation
+configuration directory.
 
-## Verification scope
+Local inspection confirmed the exact GGLR WikiText checkpoint metadata and
+shards. The historical NVIDIA runtime was unavailable. The published SonicMoE
+0.1.1 and Quack 0.2.5 kernel sources target device capability major versions
+9 and 10. The local RTX 5090 reported capability 12.0, and checkpoint
+perplexity remained unrun.
 
-| Area | Checked behavior |
-| --- | --- |
-| Training entry | All 16 configurations were checked through the real shell entry, including renamed run YAMLs and model JSONs. Renaming preserves the selected trainer and scientific settings. The final Torch invocation was isolated; no new GPU training is claimed. |
-| Installed distribution | A wheel was built and installed outside the source tree. Eleven helper/evaluation modules imported, all 16 training configurations and 12 validation suites loaded, and their model, launcher and trainer resources were present. Configuration switching and atomic JSON output were checked. The 141 wheel members exclude private/local configuration files. |
-| WikiText configuration | The installed preparation/evaluation examples and operation dispatch were checked from the repository root and outside the source tree. Actual token generation and checkpoint scoring were not run without their tokenizer, cache and checkpoint inputs. |
-| Dataset preparation | Both real preparation entry points wrote and read back 4,096 generated text rows. Their 63 training shards, one validation shard, ordered manifests and complete row values matched. This checks preprocessing behavior, not full Nemotron data reproduction. |
-| Validation paths | Six launchers resolve and load the packaged job TOML. Checkpoint forward evaluation was not rerun during this repository cleanup. |
-| Validation failures | The four shared training entry points propagate a requested post-training validation error. The original validation-disabled path remains a no-op; errors are not converted into a successful training-and-validation result. |
-| Plotting | The result and t-SNE renderers produced PNG/PDF figures from retained inputs; rendered outputs were visually inspected, including the controlled-only t-SNE configuration. The updated raw-geometry-to-projection producer chain was not executed without its original raw geometry inputs. |
-| Raw download | The real Nemotron download attempt was denied by dataset access controls. Successful full-data download is not established by these checks. |
+The compact-data manifest is `paper/iclr2027/repro_data/manifest.json`.
+The CSV preserves earlier five-method values. The JSON also includes revised
+figure inputs and is the default input to `plot_results.py`. The compact
+t-SNE coordinates support figure redraws without checkpoints or training data.
 
-The isolated installation checks do not validate CUDA compilation or the full
-training stack. Full GPU training and checkpoint evaluation require matching
-FLA, TorchTitan, SonicMoE and FlashAttention builds, the configured external
-inputs and the original experiment protocol. Existing completed research runs
-were not repeated for this release cleanup.
+## Selected paper results
 
-## External assets
+In the paper's eight-method comparison, GGLR recorded validation loss of
+2.2960 and global MaxViO, the reported measure of load imbalance, of 0.037.
+Original LFB recorded 2.2974 and 0.608 on the same metrics. Select either
+figure to view it at full resolution.
 
-Datasets, tokenizer files, checkpoints, generated outputs, credentials,
-manuscripts and internal logs are external or local assets and are not part of
-the release. Supply input and output paths through persistent configurations.
-Online W&B logging uses the operator's authentication; smoke and validation
-runs use offline logging where selected by their configurations.
+[![Quality and global expert load across the paper methods](paper/iclr2027/figures/quality_global.png)](paper/iclr2027/figures/quality_global.png)
 
-## License and acknowledgments
+[![Measured results of the structural GGLR ablations](paper/iclr2027/figures/ablation.png)](paper/iclr2027/figures/ablation.png)
 
-See [LICENSE](LICENSE) for the MIT license and retained upstream copyright
-notices. This project builds on [Flame](https://github.com/fla-org/flame),
-[Flash Linear Attention](https://github.com/fla-org/flash-linear-attention) and
-[SonicMoE](https://github.com/Dao-AILab/sonic-moe).
+The efficiency comparison used steps 51–100 of 100-step runs on four B200 GPUs
+at seed 43, with 24 sequences per GPU per microbatch, four accumulation steps,
+and checkpointing and profiling disabled.
+
+| Method | Tokens/s per GPU | Seconds per step |
+| --- | ---: | ---: |
+| GGLR | 156,265.08 | 2.530 |
+| Original LFB | 161,974.84 | 2.443 |
+
+[Geometry results](paper/iclr2027/figures/geometry.png) ·
+[Efficiency figure](paper/iclr2027/figures/efficiency.png)
+
+## Environment and observed runtime boundary
+
+The validation contracts record Python 3.12, PyTorch 2.7 and CUDA 12. The
+vendored Flash Linear Attention code declares Python 3.10 or later, PyTorch 2.5
+or later, Triton 3.0 or later and Transformers 4.45.0 or later. Install the GPU
+builds of PyTorch and the kernel dependencies for your device and CUDA runtime.
+The model configuration selects SonicMoE, Quack and Triton integrations.
+
+A historical eight-H100 formal observation reached optimizer step 30, used
+about 54.89 GiB per GPU, and projected 2 days, 9 hours and 45 minutes at that
+step. The process was stopped after the observation. The local check host has
+one 32 GB RTX 5090. The eight-H100 formal recipe and four-B200 efficiency
+recipe were unrun on that host. The one-GPU smoke run also remained unrun
+because it requires the ordered data manifests, matching tokenizer, configured
+GPU Python environment and kernel dependencies. The checked Python lacked
+SonicMoE, Quack, torchdata and torchao.
+
+## External inputs and evidence boundary
+
+The package intentionally does not include D004 Parquet data, tokenizer files,
+the step-63,579 checkpoints, CUDA/Python environments, FLA build products,
+SonicMoE/Quack/Triton caches, W&B runs or raw validation artifacts. The paper
+ledger `paper/iclr2027/anonymous_moe_paper_results.md` records the measured
+results and states that its comparison-validation field remains
+`PENDING_ALL_PERSISTED_MANIFESTS`; this clean package does not upgrade that
+status. This task adds no checkpoint save, retention or cleanup mechanism.

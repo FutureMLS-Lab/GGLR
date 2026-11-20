@@ -1,0 +1,11 @@
+{
+  "capture_model": "minimax",
+  "model": "MiniMaxAI/MiniMax-M2.7",
+  "revision": "d494266a4affc0d2995ba1fa35c8481cbd84294b",
+  "backend": "official-transformers-4.57.1",
+  "geometry_sequence_length": 4096,
+  "cuda_visible_devices": "0,1,2,3",
+  "capture_output": "outputs/geometry/minimax-m2.7.npz",
+  "d003_data_root": "external/nemotron-cc-v2-geometry",
+  "snapshot_path": "external/minimax-m2.7"
+}

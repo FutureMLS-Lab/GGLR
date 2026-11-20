@@ -1,0 +1,5 @@
+prepare_only: true
+preparation:
+  tokenizer_path: external/tokenizer/model
+  tokens_path: outputs/wikitext/test_tokens.pt
+  add_special_tokens: false

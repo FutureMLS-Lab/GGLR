@@ -108,7 +108,7 @@ def main() -> int:
     status_path = args.output_root / "download_status.jsonl"
     summary = {
         "repo": REPO,
-        "selection": "seeded whole-file prefix" if not old else "verified seeded continuation",
+        "selection": "verified seeded continuation" if old else "seeded whole-file prefix",
         "upstream_revision": "main (not immutable)",
         "seed": args.seed,
         "old_manifest": "previous-segment/manifest.jsonl" if old else None,

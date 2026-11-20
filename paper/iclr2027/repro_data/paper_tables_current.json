@@ -1,0 +1,292 @@
+{
+  "aggregation": "equal-weight arithmetic mean over 16 MoE layers",
+  "validation_shifted_targets": 100638720,
+  "geometry_sample_tokens": 8192,
+  "wikitext_shifted_targets": 318523,
+  "wikitext_missing": [],
+  "rows": [
+    {
+      "key": "auxiliary_loss_balancing",
+      "label": "Auxiliary-loss balancing",
+      "validation_loss": 2.30438479129225,
+      "validation_perplexity": 10.018013187271354,
+      "wikitext_perplexity": 11.122571947393345,
+      "global_mard_mean": 0.27746280779441196,
+      "global_maxvio_mean": 1.4446994562943776,
+      "tail_65536_mard_p95_mean": 0.34333014488220215,
+      "tail_65536_maxvio_p95_mean": 1.7117385864257812,
+      "normalized_entropy_mean": 0.980388058592544,
+      "worst_mard": 0.46946247418721515,
+      "worst_mard_layer": 15,
+      "worst_maxvio": 2.5211826960245767,
+      "worst_maxvio_layer": 15,
+      "token_nmi_mean": 0.028399386198661537,
+      "token_nmi_shuffle_mean": 2.2502210095316923e-05,
+      "document_nmi_mean": 0.021265063323546347,
+      "document_nmi_shuffle_mean": 6.323147208037189e-06,
+      "input_separation_mean": 0.023386669762782867,
+      "router_row_cosine_mean": 0.23311936436913716,
+      "explained_variance_mean": 0.06718385805070984
+    },
+    {
+      "key": "loss_free_balancing",
+      "label": "Loss-Free Balancing",
+      "validation_loss": 2.2974257371388376,
+      "validation_perplexity": 9.948539307612638,
+      "wikitext_perplexity": 11.151284903328728,
+      "global_mard_mean": 0.09578742024799188,
+      "global_maxvio_mean": 0.6084182957808176,
+      "tail_65536_mard_p95_mean": 0.26215052604675293,
+      "tail_65536_maxvio_p95_mean": 1.766937255859375,
+      "normalized_entropy_mean": 0.9847785400335244,
+      "worst_mard": 0.6162440180778503,
+      "worst_mard_layer": 1,
+      "worst_maxvio": 4.989818414052327,
+      "worst_maxvio_layer": 1,
+      "token_nmi_mean": 0.03387836443342109,
+      "token_nmi_shuffle_mean": 3.529998970125119e-05,
+      "document_nmi_mean": 0.025945053800088776,
+      "document_nmi_shuffle_mean": 8.297540707601444e-06,
+      "input_separation_mean": 0.02547917081289296,
+      "router_row_cosine_mean": 0.17211664226216816,
+      "explained_variance_mean": 0.061669634341353294
+    },
+    {
+      "key": "lfb_gain_normalization",
+      "label": "LFB + gain normalization",
+      "validation_loss": 2.303748417645693,
+      "validation_perplexity": 10.011640015762387,
+      "wikitext_perplexity": 11.17857730584649,
+      "global_mard_mean": 0.016771692782640457,
+      "global_maxvio_mean": 0.04782181978225708,
+      "tail_65536_mard_p95_mean": 0.1755988597869873,
+      "tail_65536_maxvio_p95_mean": 1.0505256652832031,
+      "normalized_entropy_mean": 0.9998953946704786,
+      "worst_mard": 0.07232858737309773,
+      "worst_mard_layer": 0,
+      "worst_maxvio": 0.1822961171468099,
+      "worst_maxvio_layer": 0,
+      "token_nmi_mean": 0.0290692711946676,
+      "token_nmi_shuffle_mean": 2.561023067691927e-05,
+      "document_nmi_mean": 0.022351335482113148,
+      "document_nmi_shuffle_mean": 6.1013222001029064e-06,
+      "input_separation_mean": 0.023906347320342518,
+      "router_row_cosine_mean": 0.1355945480112739,
+      "explained_variance_mean": 0.0636204622805227
+    },
+    {
+      "key": "online_kmeans",
+      "label": "Online K-means",
+      "validation_loss": 2.3462326154112816,
+      "validation_perplexity": 10.446140869408724,
+      "wikitext_perplexity": 11.665747100220303,
+      "global_mard_mean": 0.1765363210191329,
+      "global_maxvio_mean": 0.7238118946552277,
+      "tail_65536_mard_p95_mean": 0.32082200050354004,
+      "tail_65536_maxvio_p95_mean": 1.5436248779296875,
+      "normalized_entropy_mean": 0.9805060527498606,
+      "worst_mard": 0.8625009457270304,
+      "worst_mard_layer": 0,
+      "worst_maxvio": 5.891560395558675,
+      "worst_maxvio_layer": 0,
+      "token_nmi_mean": 0.03741783974943935,
+      "token_nmi_shuffle_mean": 3.091206304863331e-05,
+      "document_nmi_mean": 0.031819938934972564,
+      "document_nmi_shuffle_mean": 6.805445559546701e-06,
+      "input_separation_mean": 0.041948520745947904,
+      "router_row_cosine_mean": null,
+      "explained_variance_mean": 0.11831146024274383
+    },
+    {
+      "key": "gglr",
+      "label": "GGLR",
+      "validation_loss": 2.295957059133798,
+      "validation_perplexity": 9.933938831073107,
+      "wikitext_perplexity": 11.089194565436522,
+      "global_mard_mean": 0.015173040330410004,
+      "global_maxvio_mean": 0.03675582011540731,
+      "tail_65536_mard_p95_mean": 0.2113814353942871,
+      "tail_65536_maxvio_p95_mean": 1.2960548400878906,
+      "normalized_entropy_mean": 0.9999380042867914,
+      "worst_mard": 0.01892716685930888,
+      "worst_mard_layer": 13,
+      "worst_maxvio": 0.046695709228515625,
+      "worst_maxvio_layer": 3,
+      "token_nmi_mean": 0.037944065999402435,
+      "token_nmi_shuffle_mean": 3.6871430829696374e-05,
+      "document_nmi_mean": 0.030188150753496363,
+      "document_nmi_shuffle_mean": 7.993817519379266e-06,
+      "input_separation_mean": 0.050568161932770465,
+      "router_row_cosine_mean": 0.023834041246375115,
+      "explained_variance_mean": 0.09297621672928694
+    }
+  ],
+  "revised_figures": {
+    "checkpoint_step": 63579,
+    "endpoint_seed": 42,
+    "endpoint_additional_methods": [
+      {
+        "key": "global_batch_lbl",
+        "label": "Global-batch LBL",
+        "validation_loss": 2.309870001859963,
+        "global_mard_mean": 0.2895280209680398,
+        "global_maxvio_mean": 1.47202667593956,
+        "tail_65536_mard_p95_mean": 0.3574831485748291,
+        "tail_65536_maxvio_p95_mean": 1.7714271545410156
+      },
+      {
+        "key": "simbal",
+        "label": "Original LFB + SimBal",
+        "validation_loss": 2.3128448291681707,
+        "global_mard_mean": 0.10609122676153977,
+        "global_maxvio_mean": 0.4625125030676524,
+        "tail_65536_mard_p95_mean": 0.2678866386413574,
+        "tail_65536_maxvio_p95_mean": 1.6089935302734375
+      },
+      {
+        "key": "activation_compensation",
+        "label": "AC, previous-layer MAD",
+        "validation_loss": 2.312567808199674,
+        "global_mard_mean": 0.23277139601608118,
+        "global_maxvio_mean": 1.1628199915091197,
+        "tail_65536_mard_p95_mean": 0.3027467727661133,
+        "tail_65536_maxvio_p95_mean": 1.493194580078125
+      }
+    ],
+    "robustness": [
+      {
+        "key": "gglr",
+        "seed": 42,
+        "validation_loss": 2.295957059133798,
+        "wikitext_perplexity": 11.088702273803419
+      },
+      {
+        "key": "gglr",
+        "seed": 43,
+        "validation_loss": 2.305609642062336,
+        "wikitext_perplexity": 11.233589817459572
+      },
+      {
+        "key": "gglr",
+        "seed": 44,
+        "validation_loss": 2.300542409066111,
+        "wikitext_perplexity": 11.160322880118379
+      },
+      {
+        "key": "loss_free_balancing",
+        "seed": 42,
+        "validation_loss": 2.2974257371388376,
+        "wikitext_perplexity": 11.151284903328728
+      },
+      {
+        "key": "loss_free_balancing",
+        "seed": 43,
+        "validation_loss": 2.315463407430798,
+        "wikitext_perplexity": 11.430312840302898
+      },
+      {
+        "key": "loss_free_balancing",
+        "seed": 44,
+        "validation_loss": 2.3056211350485682,
+        "wikitext_perplexity": 11.23400968632372
+      },
+      {
+        "key": "lfb_gain_normalization",
+        "seed": 42,
+        "validation_loss": 2.303748417645693,
+        "wikitext_perplexity": 11.17857730584649
+      },
+      {
+        "key": "lfb_gain_normalization",
+        "seed": 43,
+        "validation_loss": 2.310208569280803,
+        "wikitext_perplexity": 11.302779591429381
+      },
+      {
+        "key": "lfb_gain_normalization",
+        "seed": 44,
+        "validation_loss": 2.3099963488057256,
+        "wikitext_perplexity": 11.298856892969422
+      }
+    ],
+    "ablation": [
+      {
+        "label": "GGLR",
+        "group": "default",
+        "validation_loss": 2.295957059133798,
+        "global_maxvio_mean": 0.03675582011540731,
+        "wikitext_perplexity": 11.088702273803419
+      },
+      {
+        "label": "GGLR w/o Geometric Update",
+        "group": "component",
+        "validation_loss": 2.299674344714731,
+        "global_maxvio_mean": 0.06054568290710449,
+        "wikitext_perplexity": 11.118871592668473
+      },
+      {
+        "label": "No Centroid",
+        "group": "component",
+        "validation_loss": 2.295991513878107,
+        "global_maxvio_mean": 0.15309437115987143,
+        "wikitext_perplexity": 11.081409580395235
+      },
+      {
+        "label": "Mixing coefficient 0.25",
+        "group": "mixing",
+        "coefficient": 0.25,
+        "validation_loss": 2.2980022258125246,
+        "global_maxvio_mean": 0.04014854629834493,
+        "wikitext_perplexity": 11.136212483478387
+      },
+      {
+        "label": "Mixing coefficient 0.75",
+        "group": "mixing",
+        "coefficient": 0.75,
+        "validation_loss": 2.2996664410457015,
+        "global_maxvio_mean": 0.055120726426442467,
+        "wikitext_perplexity": 11.142012535461781
+      },
+      {
+        "label": "EMA retention 0.0",
+        "group": "retention",
+        "coefficient": 0.0,
+        "validation_loss": 2.299441034439951,
+        "global_maxvio_mean": 0.05887499451637268,
+        "wikitext_perplexity": 11.158970825810826
+      },
+      {
+        "label": "EMA retention 0.5",
+        "group": "retention",
+        "coefficient": 0.5,
+        "validation_loss": 2.3136124601587653,
+        "global_maxvio_mean": 0.07356133063634236,
+        "wikitext_perplexity": 11.306886298991081
+      }
+    ],
+    "sensitivity_defaults": {
+      "mixing": 0.5,
+      "retention": 0.99
+    },
+    "b200_efficiency": {
+      "gpus": 4,
+      "seed": 43,
+      "logged_steps": [
+        51,
+        100
+      ],
+      "rows": [
+        {
+          "key": "loss_free_balancing",
+          "seconds_per_step": 2.44274,
+          "tokens_per_second_per_gpu": 161974.84
+        },
+        {
+          "key": "gglr",
+          "seconds_per_step": 2.52952,
+          "tokens_per_second_per_gpu": 156265.08
+        }
+      ]
+    }
+  }
+}

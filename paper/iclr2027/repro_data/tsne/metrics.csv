@@ -1,0 +1,8 @@
+key,label,projection_cache,layer,sample_count,raw_dimensions,declared_experts,observed_slot0_experts,original_slot0_davies_bouldin
+gglr,GGLR,controlled/gglr_layer15_tsne.npz,15,8192,1024,32,32,4.617992230602674
+loss_free_balancing,Loss-Free Balancing,controlled/loss_free_balancing_layer15_tsne.npz,15,8192,1024,32,32,6.222060499270578
+lfb_gain_normalization,LFB + gain normalization,controlled/lfb_gain_normalization_layer15_tsne.npz,15,8192,1024,32,32,6.346450970651524
+auxiliary_loss_balancing,Auxiliary-loss balancing,controlled/auxiliary_loss_balancing_layer15_tsne.npz,15,8192,1024,32,32,6.091182953159057
+online_kmeans,Online K-means,controlled/online_kmeans_layer15_tsne.npz,15,8192,1024,32,32,5.8880946525301106
+deepseek,DeepSeek-V4-Flash,public/deepseek_v4_flash_layer42_tsne.npz,42,8192,4096,256,153,3.8918472992395436
+minimax,MiniMax-M2.7,public/minimax_m2_7_layer61_tsne.npz,61,8192,3072,256,115,4.8461173542162355

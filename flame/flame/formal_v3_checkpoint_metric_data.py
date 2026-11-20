@@ -33,6 +33,9 @@ class ProvenanceCollator:
         batch["checkpoint_metric_provenance"] = {
             "category": [list(example["category"]) for example in examples],
             "document_id": [list(example["document_id"]) for example in examples],
+            "original_document_length": [
+                list(example["original_document_length"]) for example in examples
+            ],
             "global_sequence_id": [int(example["global_sequence_id"]) for example in examples],
             "token_id": [list(map(int, example["input_ids"])) for example in examples],
         }
@@ -312,6 +315,9 @@ class D003ProvenanceTokenStream(CanonicalGlobalParquetTokenStream):
                         "input_ids": canonical_item["input_ids"],
                         "document_id": provenance["document_id"],
                         "category": provenance["category"],
+                        "original_document_length": provenance[
+                            "original_document_length"
+                        ],
                         "global_sequence_id": global_sequence_id,
                     }
             finally:
@@ -339,6 +345,7 @@ class _D003ProvenanceTokenizer:
         self._token_buffer: list[int] = []
         self._document_buffer: list[str] = []
         self._category_buffer: list[str] = []
+        self._length_buffer: list[int] = []
         self._records: dict[int, dict[str, Any]] = {}
 
     def __getattr__(self, name: str) -> Any:
@@ -375,6 +382,7 @@ class _D003ProvenanceTokenizer:
             self._token_buffer.extend(input_ids)
             self._document_buffer.extend([document_id] * len(input_ids))
             self._category_buffer.extend([category] * len(input_ids))
+            self._length_buffer.extend([len(input_ids)] * len(input_ids))
             while len(self._token_buffer) >= self._seq_len:
                 global_sequence_id = self._next_global_sequence_id
                 if self._wanted_global_sequence(global_sequence_id):
@@ -384,10 +392,14 @@ class _D003ProvenanceTokenizer:
                         ),
                         "document_id": self._document_buffer[: self._seq_len],
                         "category": self._category_buffer[: self._seq_len],
+                        "original_document_length": self._length_buffer[
+                            : self._seq_len
+                        ],
                     }
                 del self._token_buffer[: self._seq_len]
                 del self._document_buffer[: self._seq_len]
                 del self._category_buffer[: self._seq_len]
+                del self._length_buffer[: self._seq_len]
                 self._next_global_sequence_id += 1
         return encoded
 
@@ -414,6 +426,7 @@ def pack_tokenized_documents(
     tokens: list[int] = []
     document_ids: list[str] = []
     categories: list[str] = []
+    document_lengths: list[int] = []
     for document in documents:
         input_ids = [int(token) for token in document["input_ids"]]
         document_id = str(document["document_id"])
@@ -421,6 +434,7 @@ def pack_tokenized_documents(
         tokens.extend(input_ids)
         document_ids.extend([document_id] * len(input_ids))
         categories.extend([category] * len(input_ids))
+        document_lengths.extend([len(input_ids)] * len(input_ids))
 
     packed: list[dict[str, Any]] = []
     complete = len(tokens) // seq_len
@@ -432,6 +446,7 @@ def pack_tokenized_documents(
                 "input_ids": torch.tensor(tokens[start:end], dtype=torch.long),
                 "document_id": document_ids[start:end],
                 "category": categories[start:end],
+                "original_document_length": document_lengths[start:end],
                 "global_sequence_id": sequence_id,
             }
         )

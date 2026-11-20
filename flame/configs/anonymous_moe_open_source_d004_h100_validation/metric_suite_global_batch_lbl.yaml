@@ -1,0 +1,165 @@
+schema_version: 1
+canonical_identity: anonymous-moe-open-source-d004-h100-validation
+file_safe_identity: anonymous_moe_validation
+visible_prefix: anonymous-moe-open-source-d004-h100-validation
+wandb:
+  entity: anonymous
+  project: reproduction
+  group: anonymous-moe-open-source-d004-h100-validation
+  job_type: anonymous-moe-checkpoint-metrics-validation-full
+  mode: offline
+dataset_root: data/nemotron-shuffled
+training_manifest: training_files.txt
+validation_manifest: validation_files.txt
+seq_len: 4096
+precision: bfloat16
+tokenizer_path: external/tokenizer/model
+runtime_compatibility:
+  hardware_class: NVIDIA H100
+  python_abi: '3.12'
+  torch_release: '2.7'
+  cuda_major: '12'
+launcher:
+  flame_root: .
+  fla_source_path: flame/3rdparty/flash-linear-attention
+  python_bin: python3
+  postprocess_python_bin: python3
+  metric_output_root: outputs/validation
+  visible_devices: 0,1,2,3,4,5,6,7
+  gpu_count: 8
+  master_port: 29529
+  per_gpu_batch_size: 48
+  validation_tokens: 100000000
+  training_steps: 10000
+  num_workers: 2
+  job_role: validation-full
+selected_run:
+  method: global-batch-lbl
+  checkpoint_path: external/checkpoints/global_batch_lbl_seed42/step-63579
+  run_identity: anonymous-moe-open-source-d004-h100-validation--global-batch-lbl--seed42-step63579--checkpoint-metrics-validation--attempt-01
+per_gpu_batch_start: 48
+full_validation_tokens: 100000000
+validation_seed: 1234
+window_tokens:
+- 4096
+- 16384
+- 65536
+bad_window_mard_thresholds:
+- 0.1
+- 0.2
+- 0.5
+score_histogram:
+  minimum: -16.0
+  maximum: 16.0
+  bins: 4096
+margin_histogram:
+  minimum: 0.0
+  maximum: 16.0
+  bins: 4096
+gain_sum_histogram:
+  minimum: 0.0
+  maximum: 16.0
+  bins: 4096
+probe_seed: 20260814
+probe_tokens: 1024
+probe_source_sequences: 1024
+equivalence_diagnostic_sequence_id: 77
+output_similarity_level: 2
+output_norm_quantile_percents:
+- 1
+- 5
+- 25
+- 50
+- 75
+- 95
+- 99
+lexical_min_token_count: 32
+lexical_frequency_bucket_upper_bounds:
+- 1
+- 2
+- 4
+- 8
+- 16
+sequence_position_bucket_size: 128
+wandb_entity: anonymous
+wandb_project: reproduction
+wandb_group: anonymous-moe-open-source-d004-h100-validation
+geometry:
+  world_size: 8
+  per_gpu_batch_size: 48
+  validation_shifted_targets: 12285
+  dispatch_input_rows: 12288
+  source_sequences: 3
+  sample_seed: 20260814
+  sample_tokens: 8192
+  probe_tokens: 1024
+  category_shuffle_seed: 20260814
+method_contracts:
+  sign-bias-sigmoid-normalized:
+    family: formal_v3
+    model_config: configs/moe_transformer/moe_transformer_1.7B_formal_v3_sign_bias_sigmoid_normalized_sonicmoe_h200_runtime.json
+    checkpoint_path: external
+    route_module: custom_models.moe_transformer.modeling_moe_transformer_formal_v3
+    route_attribute: compute_moe_forward_and_aux_loss_sign_bias
+    dispatch_module: custom_components.moe_load_balance_formal_v3
+    dispatch_attribute: moe_general_routing_inputs
+    dispatch_kind: routing_inputs
+    score_extractor: layer_metrics_additive_bias
+    score_representation: sigmoid_probabilities
+    router_row_selector: module.moe.router.weight
+  online-kmeans-paper:
+    family: formal_v3
+    model_config: configs/moe_transformer/moe_transformer_1.7B_formal_v3_online_kmeans_paper_sonicmoe_h200_runtime.json
+    checkpoint_path: external
+    route_module: custom_models.moe_transformer.modeling_moe_transformer_formal_v3
+    route_attribute: geometric_moe_forward
+    dispatch_module: custom_models.moe_transformer.geometric_power_router_formal_v3
+    dispatch_attribute: moe_general_routing_inputs
+    dispatch_kind: routing_inputs
+    score_extractor: geometric_selection_minus_bias
+    score_representation: cosine
+    router_row_selector: NOT_APPLICABLE
+    selector_owner: geo_router
+  aux-loss-paper-aligned:
+    family: paper_aligned
+    model_config: configs/moe_transformer/formal_v3_aux_loss_paper_aligned/moe_transformer_1.7B_formal_v3_aux_loss_paper_aligned_sonicmoe_h200_runtime.json
+    checkpoint_path: external
+    route_module: custom_models.moe_transformer.modeling_moe_transformer_formal_v3_aux_loss_paper_aligned
+    route_attribute: compute_moe_forward_and_aux_loss
+    dispatch_module: sonicmoe.functional
+    dispatch_attribute: TC_Softmax_Topk_Router_Function
+    dispatch_kind: fused_topk_apply
+    score_extractor: fused_softmax
+    score_representation: softmax_probabilities
+    router_row_selector: module.moe.router.weight
+  sign-bias-original:
+    family: formal_v3
+    model_config: configs/moe_transformer/moe_transformer_1.7B_formal_v3_sign_bias_original_sonicmoe_h200_runtime.json
+    checkpoint_path: external
+    route_module: custom_models.moe_transformer.modeling_moe_transformer_formal_v3
+    route_attribute: compute_moe_forward_and_aux_loss
+    dispatch_module: custom_components.moe_load_balance_formal_v1
+    dispatch_attribute: moe_general_routing_inputs
+    dispatch_kind: routing_inputs
+    score_extractor: layer_metrics_additive_bias
+    score_representation: sigmoid_probabilities
+    router_row_selector: module.moe.router.weight
+  global-batch-lbl:
+    family: paper_aligned
+    model_config: configs/moe_transformer/formal_v3_aux_loss_paper_aligned/moe_transformer_1.7B_formal_v3_aux_loss_paper_aligned_sonicmoe_h200_runtime.json
+    checkpoint_path: external
+    route_module: custom_models.moe_transformer.modeling_moe_transformer_formal_v3_aux_loss_paper_aligned
+    route_attribute: compute_moe_forward_and_aux_loss
+    dispatch_module: sonicmoe.functional
+    dispatch_attribute: TC_Softmax_Topk_Router_Function
+    dispatch_kind: fused_topk_apply
+    score_extractor: fused_softmax
+    score_representation: softmax_probabilities
+    router_row_selector: module.moe.router.weight
+applicability:
+  pos:
+    status: NOT_RUN_MISSING_GOLD_LABELS
+  capability:
+    status: NOT_RUN_MISSING_BENCHMARK
+  ssi:
+    status: NOT_RUN_OUT_OF_SCOPE_REQUIRES_TRAINING

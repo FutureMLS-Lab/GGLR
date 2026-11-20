@@ -1,0 +1,14 @@
+{
+  "controlled_runs": {
+    "gglr": "outputs/validation/anonymous-moe-open-source-d004-h100-validation--direct-centered-query-radius-select-formal--seed42-step63579--checkpoint-metrics-validation--attempt-01",
+    "loss_free_balancing": "outputs/validation/anonymous-moe-open-source-d004-h100-validation--sign-bias-original--seed42-step63579--checkpoint-metrics-validation--attempt-01",
+    "lfb_gain_normalized": "outputs/validation/anonymous-moe-open-source-d004-h100-validation--sign-bias-sigmoid-normalized--seed42-step63579--checkpoint-metrics-validation--attempt-01",
+    "auxiliary_loss": "outputs/validation/anonymous-moe-open-source-d004-h100-validation--aux-loss-paper-aligned--seed42-step63579--checkpoint-metrics-validation--attempt-01",
+    "online_kmeans": "outputs/validation/anonymous-moe-open-source-d004-h100-validation--online-kmeans-paper--seed42-step63579--checkpoint-metrics-validation--attempt-01"
+  },
+  "public_model_captures": {
+    "deepseek_v4_flash": "outputs/geometry/deepseek-v4-flash.npz",
+    "minimax_m2_7": "outputs/geometry/minimax-m2.7.npz"
+  },
+  "output": "outputs/geometry/paper-geometry-metrics.json"
+}

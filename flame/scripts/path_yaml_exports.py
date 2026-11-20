@@ -10,6 +10,29 @@ from pathlib import Path
 from typing import Any
 
 
+REQUIRED_KEYS = (
+    "remote_project_root",
+    "python_env_path",
+    "dataset.root",
+    "dataset.split",
+    "tokenizer.path",
+    "experiment_output_root",
+    "output_weight_root",
+    "log_root",
+    "metric_output_root",
+    "cache.hf_home",
+    "cache.hf_datasets",
+    "cache.hf_hub",
+    "cache.transformers",
+    "cache.torch_home",
+    "cache.wandb_dir",
+    "cache.triton",
+    "cache.quack",
+    "cache.xdg",
+    "tmp_dir",
+)
+
+
 SHELL_EXPORTS = {
     "WORKFLOW_REMOTE_PROJECT_ROOT": "remote_project_root",
     "WORKFLOW_PYTHON_ENV_PATH": "python_env_path",
@@ -98,21 +121,39 @@ def get_key(data: dict[str, Any], dotted_key: str) -> str:
     return str(current)
 
 
+def validate(data: dict[str, Any]) -> None:
+    missing = []
+    for key in REQUIRED_KEYS:
+        try:
+            value = get_key(data, key)
+        except (KeyError, TypeError):
+            missing.append(key)
+            continue
+        if not value:
+            missing.append(key)
+    if missing:
+        raise ValueError("missing required path keys: " + ", ".join(missing))
+
+    output_root = get_key(data, "experiment_output_root").rstrip("/")
+    output_weight_root = get_key(data, "output_weight_root").rstrip("/")
+    expected_weight_root = f"{output_root}/checkpoint"
+    if output_weight_root != expected_weight_root:
+        raise ValueError(
+            "output_weight_root must equal experiment_output_root/checkpoint: "
+            f"{output_weight_root} != {expected_weight_root}"
+        )
+
+
 def shell_exports(data: dict[str, Any]) -> str:
     lines = []
     for env_name, key in SHELL_EXPORTS.items():
-        value = get_key(data, key)
-        if key != "dataset.split":
-            value = str(Path(value).resolve())
-        lines.append(f"export {env_name}={shlex.quote(value)}")
+        lines.append(f"export {env_name}={shlex.quote(get_key(data, key))}")
     for env_name, key in OPTIONAL_SHELL_EXPORTS.items():
         try:
             value = get_key(data, key)
         except (KeyError, TypeError):
             continue
         if value:
-            if key in ("toolchain.triton_ptxas_path", "environment.fla_source_path"):
-                value = str(Path(value).resolve())
             lines.append(f"export {env_name}={shlex.quote(value)}")
     return "\n".join(lines)
 
@@ -124,6 +165,7 @@ def main() -> int:
     args = parser.parse_args()
 
     data = load_simple_yaml(args.path_yaml)
+    validate(data)
     if args.command == "check":
         print(f"OK {args.path_yaml}")
     elif args.command == "json":

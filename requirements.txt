@@ -1,0 +1,7 @@
+# Data preparation, configuration, and figure generation.
+datasets==4.5.0
+matplotlib==3.10.8
+numpy==2.3.5
+pyarrow==23.0.0
+PyYAML==6.0.3
+scipy==1.17.1

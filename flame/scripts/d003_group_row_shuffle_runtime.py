@@ -409,13 +409,25 @@ def convert(args: argparse.Namespace) -> dict[str, object]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path, help="Persistent JSON preprocessing configuration")
+    parser.add_argument("--input-root", required=True)
+    parser.add_argument("--output-root", required=True)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--num-groups", type=int, default=64)
+    parser.add_argument("--validation-group-count", type=int, default=1)
+    parser.add_argument("--batch-size", type=int, default=65536)
+    parser.add_argument("--temp-flush-rows", type=int, default=8192)
+    parser.add_argument("--rows-per-file", type=int, default=65536)
+    parser.add_argument("--row-group-size", type=int, default=8192)
+    parser.add_argument("--max-input-rows", type=int, default=None)
+    parser.add_argument("--max-input-bytes", type=int, default=None)
+    parser.add_argument("--progress-interval-s", type=float, default=30.0)
+    parser.add_argument("--accepted-pilot-bytes-per-sec", type=float, default=None)
+    parser.add_argument("--overwrite", action="store_true")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    config_path = build_parser().parse_args(argv).config
-    args = argparse.Namespace(**json.loads(config_path.read_text(encoding="utf-8")))
+    args = build_parser().parse_args(argv)
     if args.num_groups <= 1:
         raise ValueError("--num-groups must be > 1")
     if not (0 <= args.validation_group_count < args.num_groups):

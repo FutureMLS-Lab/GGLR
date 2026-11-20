@@ -1,0 +1,429 @@
+panel,display_rank,original_expert_id,plotted_tokens,color
+(a) GGLR,1,23,505,#1f77b4
+(a) GGLR,2,5,409,#ff7f0e
+(a) GGLR,3,15,391,#2ca02c
+(a) GGLR,4,16,385,#d62728
+(a) GGLR,5,20,363,#9467bd
+(a) GGLR,6,25,337,#8c564b
+(a) GGLR,7,12,332,#e377c2
+(a) GGLR,8,3,328,#7f7f7f
+(a) GGLR,9,17,322,#bcbd22
+(a) GGLR,10,13,320,#17becf
+(a) GGLR,11,7,317,#ba9a26
+(a) GGLR,12,18,303,#9049da
+(a) GGLR,13,31,276,#2acf4b
+(a) GGLR,14,27,261,#df626e
+(a) GGLR,15,29,257,#265fba
+(a) GGLR,16,19,248,#abda49
+(a) GGLR,17,11,236,#cf2acb
+(a) GGLR,18,8,232,#62dfbe
+(a) GGLR,19,26,225,#ba6826
+(a) GGLR,20,24,224,#5f49da
+(a) GGLR,21,6,222,#41cf2a
+(a) GGLR,22,9,210,#df6298
+(a) GGLR,23,30,205,#2691ba
+(a) GGLR,24,21,195,#dad849
+(a) GGLR,25,0,179,#9d2acf
+(a) GGLR,26,1,177,#62df95
+(a) GGLR,27,28,166,#ba3726
+(a) GGLR,28,14,151,#4963da
+(a) GGLR,29,10,138,#78cf2a
+(a) GGLR,30,4,130,#df62c2
+(a) GGLR,31,2,83,#26bab2
+(a) GGLR,32,22,65,#daa749
+(b) Loss-Free Balancing,1,26,404,#1f77b4
+(b) Loss-Free Balancing,2,2,399,#ff7f0e
+(b) Loss-Free Balancing,3,12,386,#2ca02c
+(b) Loss-Free Balancing,4,25,370,#d62728
+(b) Loss-Free Balancing,5,10,331,#9467bd
+(b) Loss-Free Balancing,6,13,329,#8c564b
+(b) Loss-Free Balancing,7,28,326,#e377c2
+(b) Loss-Free Balancing,8,16,321,#7f7f7f
+(b) Loss-Free Balancing,9,23,314,#bcbd22
+(b) Loss-Free Balancing,10,20,313,#17becf
+(b) Loss-Free Balancing,11,17,307,#ba9a26
+(b) Loss-Free Balancing,12,8,299,#9049da
+(b) Loss-Free Balancing,13,1,281,#2acf4b
+(b) Loss-Free Balancing,14,22,278,#df626e
+(b) Loss-Free Balancing,15,14,277,#265fba
+(b) Loss-Free Balancing,16,24,274,#abda49
+(b) Loss-Free Balancing,17,5,271,#cf2acb
+(b) Loss-Free Balancing,18,15,246,#62dfbe
+(b) Loss-Free Balancing,19,18,243,#ba6826
+(b) Loss-Free Balancing,20,4,242,#5f49da
+(b) Loss-Free Balancing,21,11,234,#41cf2a
+(b) Loss-Free Balancing,22,0,217,#df6298
+(b) Loss-Free Balancing,23,29,217,#2691ba
+(b) Loss-Free Balancing,24,9,215,#dad849
+(b) Loss-Free Balancing,25,3,203,#9d2acf
+(b) Loss-Free Balancing,26,21,192,#62df95
+(b) Loss-Free Balancing,27,27,184,#ba3726
+(b) Loss-Free Balancing,28,7,173,#4963da
+(b) Loss-Free Balancing,29,30,120,#78cf2a
+(b) Loss-Free Balancing,30,19,109,#df62c2
+(b) Loss-Free Balancing,31,31,87,#26bab2
+(b) Loss-Free Balancing,32,6,30,#daa749
+(c) LFB + gain normalization,1,30,428,#1f77b4
+(c) LFB + gain normalization,2,16,394,#ff7f0e
+(c) LFB + gain normalization,3,20,393,#2ca02c
+(c) LFB + gain normalization,4,28,348,#d62728
+(c) LFB + gain normalization,5,10,341,#9467bd
+(c) LFB + gain normalization,6,26,322,#8c564b
+(c) LFB + gain normalization,7,21,319,#e377c2
+(c) LFB + gain normalization,8,11,311,#7f7f7f
+(c) LFB + gain normalization,9,2,297,#bcbd22
+(c) LFB + gain normalization,10,22,292,#17becf
+(c) LFB + gain normalization,11,29,289,#ba9a26
+(c) LFB + gain normalization,12,13,288,#9049da
+(c) LFB + gain normalization,13,4,287,#2acf4b
+(c) LFB + gain normalization,14,6,276,#df626e
+(c) LFB + gain normalization,15,31,257,#265fba
+(c) LFB + gain normalization,16,8,252,#abda49
+(c) LFB + gain normalization,17,5,238,#cf2acb
+(c) LFB + gain normalization,18,0,236,#62dfbe
+(c) LFB + gain normalization,19,15,234,#ba6826
+(c) LFB + gain normalization,20,1,233,#5f49da
+(c) LFB + gain normalization,21,12,232,#41cf2a
+(c) LFB + gain normalization,22,23,228,#df6298
+(c) LFB + gain normalization,23,25,224,#2691ba
+(c) LFB + gain normalization,24,19,223,#dad849
+(c) LFB + gain normalization,25,14,221,#9d2acf
+(c) LFB + gain normalization,26,3,218,#62df95
+(c) LFB + gain normalization,27,27,217,#ba3726
+(c) LFB + gain normalization,28,24,210,#4963da
+(c) LFB + gain normalization,29,18,178,#78cf2a
+(c) LFB + gain normalization,30,17,91,#df62c2
+(c) LFB + gain normalization,31,9,71,#26bab2
+(c) LFB + gain normalization,32,7,44,#daa749
+(d) Auxiliary-loss balancing,1,27,1436,#1f77b4
+(d) Auxiliary-loss balancing,2,1,638,#ff7f0e
+(d) Auxiliary-loss balancing,3,3,523,#2ca02c
+(d) Auxiliary-loss balancing,4,7,433,#d62728
+(d) Auxiliary-loss balancing,5,8,406,#9467bd
+(d) Auxiliary-loss balancing,6,6,399,#8c564b
+(d) Auxiliary-loss balancing,7,16,372,#e377c2
+(d) Auxiliary-loss balancing,8,9,314,#7f7f7f
+(d) Auxiliary-loss balancing,9,22,293,#bcbd22
+(d) Auxiliary-loss balancing,10,29,273,#17becf
+(d) Auxiliary-loss balancing,11,10,262,#ba9a26
+(d) Auxiliary-loss balancing,12,23,246,#9049da
+(d) Auxiliary-loss balancing,13,14,225,#2acf4b
+(d) Auxiliary-loss balancing,14,28,220,#df626e
+(d) Auxiliary-loss balancing,15,18,196,#265fba
+(d) Auxiliary-loss balancing,16,11,175,#abda49
+(d) Auxiliary-loss balancing,17,17,175,#cf2acb
+(d) Auxiliary-loss balancing,18,19,162,#62dfbe
+(d) Auxiliary-loss balancing,19,20,154,#ba6826
+(d) Auxiliary-loss balancing,20,12,143,#5f49da
+(d) Auxiliary-loss balancing,21,15,141,#41cf2a
+(d) Auxiliary-loss balancing,22,31,135,#df6298
+(d) Auxiliary-loss balancing,23,30,131,#2691ba
+(d) Auxiliary-loss balancing,24,4,118,#dad849
+(d) Auxiliary-loss balancing,25,5,116,#9d2acf
+(d) Auxiliary-loss balancing,26,26,98,#62df95
+(d) Auxiliary-loss balancing,27,24,93,#ba3726
+(d) Auxiliary-loss balancing,28,21,86,#4963da
+(d) Auxiliary-loss balancing,29,25,86,#78cf2a
+(d) Auxiliary-loss balancing,30,0,67,#df62c2
+(d) Auxiliary-loss balancing,31,2,58,#26bab2
+(d) Auxiliary-loss balancing,32,13,18,#daa749
+(e) Online K-means,1,7,581,#1f77b4
+(e) Online K-means,2,10,493,#ff7f0e
+(e) Online K-means,3,23,427,#2ca02c
+(e) Online K-means,4,11,414,#d62728
+(e) Online K-means,5,12,400,#9467bd
+(e) Online K-means,6,20,384,#8c564b
+(e) Online K-means,7,31,378,#e377c2
+(e) Online K-means,8,0,364,#7f7f7f
+(e) Online K-means,9,9,331,#bcbd22
+(e) Online K-means,10,26,325,#17becf
+(e) Online K-means,11,22,287,#ba9a26
+(e) Online K-means,12,21,246,#9049da
+(e) Online K-means,13,1,245,#2acf4b
+(e) Online K-means,14,30,241,#df626e
+(e) Online K-means,15,17,224,#265fba
+(e) Online K-means,16,8,218,#abda49
+(e) Online K-means,17,24,215,#cf2acb
+(e) Online K-means,18,6,214,#62dfbe
+(e) Online K-means,19,25,214,#ba6826
+(e) Online K-means,20,18,204,#5f49da
+(e) Online K-means,21,19,204,#41cf2a
+(e) Online K-means,22,29,181,#df6298
+(e) Online K-means,23,14,176,#2691ba
+(e) Online K-means,24,16,174,#dad849
+(e) Online K-means,25,13,166,#9d2acf
+(e) Online K-means,26,5,164,#62df95
+(e) Online K-means,27,15,161,#ba3726
+(e) Online K-means,28,2,156,#4963da
+(e) Online K-means,29,4,150,#78cf2a
+(e) Online K-means,30,28,130,#df62c2
+(e) Online K-means,31,3,98,#26bab2
+(e) Online K-means,32,27,27,#daa749
+DeepSeek-V4-Flash,1,80,1222,#1f77b4
+DeepSeek-V4-Flash,2,224,902,#ff7f0e
+DeepSeek-V4-Flash,3,138,260,#2ca02c
+DeepSeek-V4-Flash,4,206,250,#d62728
+DeepSeek-V4-Flash,5,14,245,#9467bd
+DeepSeek-V4-Flash,6,98,226,#8c564b
+DeepSeek-V4-Flash,7,79,204,#e377c2
+DeepSeek-V4-Flash,8,246,190,#7f7f7f
+DeepSeek-V4-Flash,9,233,169,#bcbd22
+DeepSeek-V4-Flash,10,74,153,#17becf
+DeepSeek-V4-Flash,11,149,150,#ba9a26
+DeepSeek-V4-Flash,12,132,136,#9049da
+DeepSeek-V4-Flash,13,51,124,#2acf4b
+DeepSeek-V4-Flash,14,202,118,#df626e
+DeepSeek-V4-Flash,15,128,115,#265fba
+DeepSeek-V4-Flash,16,34,105,#abda49
+DeepSeek-V4-Flash,17,139,103,#cf2acb
+DeepSeek-V4-Flash,18,236,103,#62dfbe
+DeepSeek-V4-Flash,19,88,101,#ba6826
+DeepSeek-V4-Flash,20,112,101,#5f49da
+DeepSeek-V4-Flash,21,161,101,#41cf2a
+DeepSeek-V4-Flash,22,70,98,#df6298
+DeepSeek-V4-Flash,23,232,96,#2691ba
+DeepSeek-V4-Flash,24,242,95,#dad849
+DeepSeek-V4-Flash,25,150,92,#9d2acf
+DeepSeek-V4-Flash,26,81,89,#62df95
+DeepSeek-V4-Flash,27,117,88,#ba3726
+DeepSeek-V4-Flash,28,193,86,#4963da
+DeepSeek-V4-Flash,29,162,81,#78cf2a
+DeepSeek-V4-Flash,30,107,78,#df62c2
+DeepSeek-V4-Flash,31,182,78,#26bab2
+DeepSeek-V4-Flash,32,142,73,#daa749
+DeepSeek-V4-Flash,33,239,73,#662acf
+DeepSeek-V4-Flash,34,46,71,#62df6b
+DeepSeek-V4-Flash,35,131,65,#ba2647
+DeepSeek-V4-Flash,36,201,60,#4994da
+DeepSeek-V4-Flash,37,136,57,#b0cf2a
+DeepSeek-V4-Flash,38,209,56,#d362df
+DeepSeek-V4-Flash,39,203,54,#26ba80
+DeepSeek-V4-Flash,40,146,52,#da7749
+DeepSeek-V4-Flash,41,99,50,#2f2acf
+DeepSeek-V4-Flash,42,73,48,#83df62
+DeepSeek-V4-Flash,43,75,46,#ba2679
+DeepSeek-V4-Flash,44,184,46,#49c4da
+DeepSeek-V4-Flash,45,101,45,#cfb82a
+DeepSeek-V4-Flash,46,192,45,#a962df
+DeepSeek-V4-Flash,47,221,45,#26ba4f
+DeepSeek-V4-Flash,48,41,44,#da494b
+DeepSeek-V4-Flash,49,200,44,#2a5dcf
+DeepSeek-V4-Flash,50,78,43,#addf62
+DeepSeek-V4-Flash,51,244,42,#ba26aa
+DeepSeek-V4-Flash,52,164,38,#49dabf
+DeepSeek-V4-Flash,53,240,36,#cf812a
+DeepSeek-V4-Flash,54,61,35,#7f62df
+DeepSeek-V4-Flash,55,66,31,#2fba26
+DeepSeek-V4-Flash,56,190,30,#da497c
+DeepSeek-V4-Flash,57,119,28,#2a94cf
+DeepSeek-V4-Flash,58,125,28,#d7df62
+DeepSeek-V4-Flash,59,186,27,#9926ba
+DeepSeek-V4-Flash,60,241,27,#49da8f
+DeepSeek-V4-Flash,61,250,27,#cf4a2a
+DeepSeek-V4-Flash,62,252,27,#626fdf
+DeepSeek-V4-Flash,63,104,25,#60ba26
+DeepSeek-V4-Flash,64,55,24,#da49ac
+DeepSeek-V4-Flash,65,133,23,#2acccf
+DeepSeek-V4-Flash,66,191,23,#dfbd62
+DeepSeek-V4-Flash,67,173,22,#6726ba
+DeepSeek-V4-Flash,68,27,21,#49da5e
+DeepSeek-V4-Flash,69,219,21,#cf2a42
+DeepSeek-V4-Flash,70,227,21,#6299df
+DeepSeek-V4-Flash,71,6,20,#92ba26
+DeepSeek-V4-Flash,72,36,20,#d749da
+DeepSeek-V4-Flash,73,59,20,#2acf9c
+DeepSeek-V4-Flash,74,137,20,#df9462
+DeepSeek-V4-Flash,75,35,19,#3626ba
+DeepSeek-V4-Flash,76,93,19,#64da49
+DeepSeek-V4-Flash,77,169,19,#cf2a79
+DeepSeek-V4-Flash,78,178,19,#62c2df
+DeepSeek-V4-Flash,79,205,19,#bab126
+DeepSeek-V4-Flash,80,23,18,#a649da
+DeepSeek-V4-Flash,81,130,18,#2acf65
+DeepSeek-V4-Flash,82,177,18,#df6a62
+DeepSeek-V4-Flash,83,67,17,#2648ba
+DeepSeek-V4-Flash,84,123,17,#94da49
+DeepSeek-V4-Flash,85,153,16,#cf2ab1
+DeepSeek-V4-Flash,86,54,15,#62dfd2
+DeepSeek-V4-Flash,87,56,15,#ba8026
+DeepSeek-V4-Flash,88,0,14,#7649da
+DeepSeek-V4-Flash,89,45,14,#2acf2e
+DeepSeek-V4-Flash,90,92,14,#df6284
+DeepSeek-V4-Flash,91,71,13,#267aba
+DeepSeek-V4-Flash,92,83,13,#c5da49
+DeepSeek-V4-Flash,93,18,12,#b72acf
+DeepSeek-V4-Flash,94,62,12,#62dfa8
+DeepSeek-V4-Flash,95,63,12,#ba4e26
+DeepSeek-V4-Flash,96,129,12,#494cda
+DeepSeek-V4-Flash,97,52,11,#5ecf2a
+DeepSeek-V4-Flash,98,100,11,#df62ae
+DeepSeek-V4-Flash,99,124,11,#26abba
+DeepSeek-V4-Flash,100,213,11,#dabe49
+DeepSeek-V4-Flash,101,90,10,#802acf
+DeepSeek-V4-Flash,102,140,10,#62df7f
+DeepSeek-V4-Flash,103,151,10,#ba2630
+DeepSeek-V4-Flash,104,179,10,#497dda
+DeepSeek-V4-Flash,105,4,8,#95cf2a
+DeepSeek-V4-Flash,106,234,8,#df62d8
+DeepSeek-V4-Flash,107,253,7,#26ba98
+DeepSeek-V4-Flash,108,3,6,#da8e49
+DeepSeek-V4-Flash,109,30,6,#492acf
+DeepSeek-V4-Flash,110,208,6,#70df62
+DeepSeek-V4-Flash,111,21,5,#ba2661
+DeepSeek-V4-Flash,112,197,5,#49adda
+DeepSeek-V4-Flash,113,207,5,#cdcf2a
+DeepSeek-V4-Flash,114,212,5,#bd62df
+DeepSeek-V4-Flash,115,237,5,#26ba66
+DeepSeek-V4-Flash,116,16,4,#da5d49
+DeepSeek-V4-Flash,117,47,4,#2a43cf
+DeepSeek-V4-Flash,118,97,4,#99df62
+DeepSeek-V4-Flash,119,135,4,#ba2693
+DeepSeek-V4-Flash,120,165,4,#49dad6
+DeepSeek-V4-Flash,121,175,4,#cf9b2a
+DeepSeek-V4-Flash,122,194,4,#9362df
+DeepSeek-V4-Flash,123,225,4,#26ba35
+DeepSeek-V4-Flash,124,25,3,#da4965
+DeepSeek-V4-Flash,125,26,3,#2a7acf
+DeepSeek-V4-Flash,126,33,3,#c3df62
+DeepSeek-V4-Flash,127,84,3,#b026ba
+DeepSeek-V4-Flash,128,122,3,#49daa6
+DeepSeek-V4-Flash,129,204,3,#cf642a
+DeepSeek-V4-Flash,130,229,3,#6962df
+DeepSeek-V4-Flash,131,11,2,#49ba26
+DeepSeek-V4-Flash,132,44,2,#da4995
+DeepSeek-V4-Flash,133,105,2,#2ab2cf
+DeepSeek-V4-Flash,134,111,2,#dfd162
+DeepSeek-V4-Flash,135,113,2,#7f26ba
+DeepSeek-V4-Flash,136,120,2,#49da75
+DeepSeek-V4-Flash,137,198,2,#cf2d2a
+DeepSeek-V4-Flash,138,199,2,#6285df
+DeepSeek-V4-Flash,139,217,2,#7bba26
+DeepSeek-V4-Flash,140,7,1,#da49c6
+DeepSeek-V4-Flash,141,9,1,#2acfb6
+DeepSeek-V4-Flash,142,15,1,#dfa762
+DeepSeek-V4-Flash,143,40,1,#4d26ba
+DeepSeek-V4-Flash,144,127,1,#4dda49
+DeepSeek-V4-Flash,145,147,1,#cf2a5f
+DeepSeek-V4-Flash,146,158,1,#62afdf
+DeepSeek-V4-Flash,147,160,1,#acba26
+DeepSeek-V4-Flash,148,172,1,#bd49da
+DeepSeek-V4-Flash,149,181,1,#2acf7f
+DeepSeek-V4-Flash,150,195,1,#df7e62
+DeepSeek-V4-Flash,151,214,1,#2631ba
+DeepSeek-V4-Flash,152,248,1,#7eda49
+DeepSeek-V4-Flash,153,255,1,#cf2a97
+MiniMax-M2.7,1,13,638,#1f77b4
+MiniMax-M2.7,2,9,594,#ff7f0e
+MiniMax-M2.7,3,1,579,#2ca02c
+MiniMax-M2.7,4,78,342,#d62728
+MiniMax-M2.7,5,7,336,#9467bd
+MiniMax-M2.7,6,93,293,#8c564b
+MiniMax-M2.7,7,34,287,#e377c2
+MiniMax-M2.7,8,26,271,#7f7f7f
+MiniMax-M2.7,9,14,261,#bcbd22
+MiniMax-M2.7,10,53,191,#17becf
+MiniMax-M2.7,11,77,191,#ba9a26
+MiniMax-M2.7,12,50,171,#9049da
+MiniMax-M2.7,13,86,171,#2acf4b
+MiniMax-M2.7,14,113,166,#df626e
+MiniMax-M2.7,15,35,149,#265fba
+MiniMax-M2.7,16,3,146,#abda49
+MiniMax-M2.7,17,47,146,#cf2acb
+MiniMax-M2.7,18,25,139,#62dfbe
+MiniMax-M2.7,19,44,137,#ba6826
+MiniMax-M2.7,20,20,129,#5f49da
+MiniMax-M2.7,21,28,127,#41cf2a
+MiniMax-M2.7,22,60,124,#df6298
+MiniMax-M2.7,23,71,122,#2691ba
+MiniMax-M2.7,24,100,114,#dad849
+MiniMax-M2.7,25,120,114,#9d2acf
+MiniMax-M2.7,26,85,113,#62df95
+MiniMax-M2.7,27,45,106,#ba3726
+MiniMax-M2.7,28,80,101,#4963da
+MiniMax-M2.7,29,40,95,#78cf2a
+MiniMax-M2.7,30,37,94,#df62c2
+MiniMax-M2.7,31,70,87,#26bab2
+MiniMax-M2.7,32,73,85,#daa749
+MiniMax-M2.7,33,87,81,#662acf
+MiniMax-M2.7,34,52,79,#62df6b
+MiniMax-M2.7,35,21,74,#ba2647
+MiniMax-M2.7,36,22,74,#4994da
+MiniMax-M2.7,37,19,70,#b0cf2a
+MiniMax-M2.7,38,39,68,#d362df
+MiniMax-M2.7,39,102,64,#26ba80
+MiniMax-M2.7,40,83,60,#da7749
+MiniMax-M2.7,41,84,58,#2f2acf
+MiniMax-M2.7,42,65,54,#83df62
+MiniMax-M2.7,43,55,45,#ba2679
+MiniMax-M2.7,44,54,44,#49c4da
+MiniMax-M2.7,45,104,44,#cfb82a
+MiniMax-M2.7,46,57,40,#a962df
+MiniMax-M2.7,47,10,39,#26ba4f
+MiniMax-M2.7,48,2,37,#da494b
+MiniMax-M2.7,49,43,35,#2a5dcf
+MiniMax-M2.7,50,12,32,#addf62
+MiniMax-M2.7,51,46,28,#ba26aa
+MiniMax-M2.7,52,105,28,#49dabf
+MiniMax-M2.7,53,67,27,#cf812a
+MiniMax-M2.7,54,109,26,#7f62df
+MiniMax-M2.7,55,0,25,#2fba26
+MiniMax-M2.7,56,59,25,#da497c
+MiniMax-M2.7,57,121,24,#2a94cf
+MiniMax-M2.7,58,114,21,#d7df62
+MiniMax-M2.7,59,6,19,#9926ba
+MiniMax-M2.7,60,4,17,#49da8f
+MiniMax-M2.7,61,68,17,#cf4a2a
+MiniMax-M2.7,62,108,16,#626fdf
+MiniMax-M2.7,63,64,15,#60ba26
+MiniMax-M2.7,64,48,14,#da49ac
+MiniMax-M2.7,65,76,14,#2acccf
+MiniMax-M2.7,66,147,14,#dfbd62
+MiniMax-M2.7,67,17,11,#6726ba
+MiniMax-M2.7,68,30,11,#49da5e
+MiniMax-M2.7,69,32,11,#cf2a42
+MiniMax-M2.7,70,51,11,#6299df
+MiniMax-M2.7,71,106,11,#92ba26
+MiniMax-M2.7,72,122,11,#d749da
+MiniMax-M2.7,73,27,10,#2acf9c
+MiniMax-M2.7,74,62,10,#df9462
+MiniMax-M2.7,75,136,10,#3626ba
+MiniMax-M2.7,76,29,9,#64da49
+MiniMax-M2.7,77,130,9,#cf2a79
+MiniMax-M2.7,78,137,8,#62c2df
+MiniMax-M2.7,79,58,7,#bab126
+MiniMax-M2.7,80,61,7,#a649da
+MiniMax-M2.7,81,66,7,#2acf65
+MiniMax-M2.7,82,72,7,#df6a62
+MiniMax-M2.7,83,162,7,#2648ba
+MiniMax-M2.7,84,15,6,#94da49
+MiniMax-M2.7,85,31,6,#cf2ab1
+MiniMax-M2.7,86,23,5,#62dfd2
+MiniMax-M2.7,87,116,5,#ba8026
+MiniMax-M2.7,88,33,4,#7649da
+MiniMax-M2.7,89,95,4,#2acf2e
+MiniMax-M2.7,90,110,4,#df6284
+MiniMax-M2.7,91,111,4,#267aba
+MiniMax-M2.7,92,127,4,#c5da49
+MiniMax-M2.7,93,170,4,#b72acf
+MiniMax-M2.7,94,38,3,#62dfa8
+MiniMax-M2.7,95,69,3,#ba4e26
+MiniMax-M2.7,96,107,3,#494cda
+MiniMax-M2.7,97,119,3,#5ecf2a
+MiniMax-M2.7,98,144,3,#df62ae
+MiniMax-M2.7,99,154,3,#26abba
+MiniMax-M2.7,100,88,2,#dabe49
+MiniMax-M2.7,101,142,2,#802acf
+MiniMax-M2.7,102,143,2,#62df7f
+MiniMax-M2.7,103,163,2,#ba2630
+MiniMax-M2.7,104,168,2,#497dda
+MiniMax-M2.7,105,171,2,#95cf2a
+MiniMax-M2.7,106,174,2,#df62d8
+MiniMax-M2.7,107,191,2,#26ba98
+MiniMax-M2.7,108,63,1,#da8e49
+MiniMax-M2.7,109,98,1,#492acf
+MiniMax-M2.7,110,115,1,#70df62
+MiniMax-M2.7,111,133,1,#ba2661
+MiniMax-M2.7,112,134,1,#49adda
+MiniMax-M2.7,113,135,1,#cdcf2a
+MiniMax-M2.7,114,166,1,#bd62df
+MiniMax-M2.7,115,177,1,#26ba66

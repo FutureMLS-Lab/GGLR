@@ -11,6 +11,8 @@ def resolve_wsd_decay_steps_and_checkpoint_milestones(
     training_steps: int,
     warmup_steps: int,
     decay_ratio: float | None,
+    *,
+    checkpoint_decay_step_offset: int = 0,
 ) -> tuple[int, set[int]]:
     training_steps = int(training_steps)
     warmup_steps = min(int(warmup_steps), training_steps)
@@ -25,7 +27,7 @@ def resolve_wsd_decay_steps_and_checkpoint_milestones(
         round(training_steps * 0.25),
         round(training_steps * 0.5),
         round(training_steps * 0.75),
-        training_steps - decay_steps,
+        training_steps - decay_steps + checkpoint_decay_step_offset,
         training_steps,
     }
     return decay_steps, {step for step in milestones if 0 < step <= training_steps}

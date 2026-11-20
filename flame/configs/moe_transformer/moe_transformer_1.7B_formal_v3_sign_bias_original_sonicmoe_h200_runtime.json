@@ -38,6 +38,8 @@
   "loss_free_alpha": 0.001,
   "loss_free_type": "sign",
   "aux_loss_coef": 0.0,
+  "aux_loss_decay": false,
+  "enable_expert_orth_loss": false,
   "_comment_ffn": "=== FFN Settings (unused in MoE mode) ===",
   "hidden_ratio": null,
   "intermediate_size": null,

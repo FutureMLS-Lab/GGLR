@@ -1,0 +1,22 @@
+selected_run:
+  method: sign-bias-original
+  checkpoint_path: external/checkpoints/original_seed42/step-63579
+  run_identity: wikitext-original-seed42
+  model_module: custom_models.moe_transformer.modeling_moe_transformer_formal_v3
+  model_config: configs/moe_transformer/moe_transformer_1.7B_formal_v3_sign_bias_original_sonicmoe_h200_runtime.json
+evaluation:
+  context_length: 4096
+  stride: 2048
+  device: cuda
+  max_windows: null
+  expected_shifted_targets: 318523
+  expected_windows: 155
+  tokens_path: outputs/wikitext/test_tokens.pt
+  output_path: outputs/wikitext/original_seed42.json
+wandb:
+  mode: offline
+  entity: anonymous
+  project: reproduction
+  group: anonymous-moe-wikitext-ppl
+  job_type: wikitext-validation
+  directory: outputs/wikitext

@@ -1,6 +1,3 @@
-# Local research material and private configuration never belong in the release.
-.local/
-
 # External data, checkpoints, environments, caches, logs and W&B runs.
 external/
 outputs/
@@ -10,18 +7,11 @@ wandb/
 *.exitcode
 
 # Private path/config files copied from the example templates.
-**/*_private.yaml
-**/*_local.yaml
-.env
-.env.*
-.venv/
+flame/configs/*_private.yaml
+flame/configs/*_local.yaml
 
 # Generated plots and validation payloads.
+paper/iclr2027/figures/*.pdf
+paper/iclr2027/figures/*.png
+paper/iclr2027/results/
 visualization/**/outputs/
-
-# Python build and interpreter products.
-__pycache__/
-*.py[cod]
-*.egg-info/
-build/
-dist/

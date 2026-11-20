@@ -1,0 +1,15 @@
+{
+  "capture_model": "deepseek",
+  "model": "deepseek-ai/DeepSeek-V4-Flash",
+  "revision": "60d8d70770c6776ff598c94bb586a859a38244f1",
+  "backend": "official-native-four-process",
+  "world_size": 4,
+  "master_port": 29541,
+  "geometry_sequence_length": 4096,
+  "cuda_visible_devices": "0,1,2,3",
+  "capture_output": "outputs/geometry/deepseek-v4-flash.npz",
+  "d003_data_root": "external/nemotron-cc-v2-geometry",
+  "inference_source": "external/deepseek-v4-flash/inference",
+  "native_config_path": "external/deepseek-v4-flash/inference/config.json",
+  "converted_path": "external/deepseek-v4-flash-mp4"
+}

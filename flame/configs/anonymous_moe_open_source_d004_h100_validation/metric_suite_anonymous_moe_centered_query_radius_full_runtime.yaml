@@ -1,6 +1,6 @@
 schema_version: 1
 canonical_identity: anonymous-moe-open-source-d004-h100-validation
-file_safe_identity: anonymous_moe_open_source_d004_h100_validation
+file_safe_identity: anonymous_moe_validation
 visible_prefix: anonymous-moe-open-source-d004-h100-validation
 wandb:
   entity: anonymous
@@ -8,9 +8,9 @@ wandb:
   group: anonymous-moe-open-source-d004-h100-validation
   job_type: anonymous-moe-checkpoint-metrics-validation-full
   mode: offline
-dataset_root: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups
-training_manifest: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups/training_files.txt
-validation_manifest: external/d004/nemotron_cc_v2_group_shuffle_seed42_64groups/validation_files.txt
+dataset_root: data/nemotron-shuffled
+training_manifest: training_files.txt
+validation_manifest: validation_files.txt
 seq_len: 4096
 precision: bfloat16
 tokenizer_path: external/tokenizer/model
@@ -23,6 +23,7 @@ launcher:
   flame_root: .
   fla_source_path: flame/3rdparty/flash-linear-attention
   python_bin: python3
+  postprocess_python_bin: python3
   metric_output_root: outputs/validation
   visible_devices: 0,1,2,3,4,5,6,7
   gpu_count: 8
@@ -31,14 +32,28 @@ launcher:
   validation_tokens: 100000000
   training_steps: 10000
   num_workers: 2
+  job_role: validation-full
 selected_run:
   method: direct-centered-query-radius-select-formal
-  checkpoint_path: external/checkpoints/gglr/step-63579
-  run_identity: anonymous-moe-open-source-d004-h100-validation--direct-centered-query-radius-select-formal--step63579--checkpoint-metrics-validation--attempt-01
+  checkpoint_path: external/checkpoints/gglr_seed42/step-63579
+  run_identity: anonymous-moe-open-source-d004-h100-validation--direct-centered-query-radius-select-formal--seed42-step63579--checkpoint-metrics-validation--attempt-01
 per_gpu_batch_start: 48
 full_validation_tokens: 100000000
 validation_seed: 1234
-window_tokens: [65536]
+window_tokens: [4096, 16384, 65536]
+bad_window_mard_thresholds: [0.1, 0.2, 0.5]
+score_histogram: {minimum: -16.0, maximum: 16.0, bins: 4096}
+margin_histogram: {minimum: 0.0, maximum: 16.0, bins: 4096}
+gain_sum_histogram: {minimum: 0.0, maximum: 16.0, bins: 4096}
+probe_seed: 20260814
+probe_tokens: 1024
+probe_source_sequences: 1024
+equivalence_diagnostic_sequence_id: 77
+output_similarity_level: 2
+output_norm_quantile_percents: [1, 5, 25, 50, 75, 95, 99]
+lexical_min_token_count: 32
+lexical_frequency_bucket_upper_bounds: [1, 2, 4, 8, 16]
+sequence_position_bucket_size: 128
 wandb_entity: anonymous
 wandb_project: reproduction
 wandb_group: anonymous-moe-open-source-d004-h100-validation
@@ -50,6 +65,7 @@ geometry:
   source_sequences: 3
   sample_seed: 20260814
   sample_tokens: 8192
+  probe_tokens: 1024
   category_shuffle_seed: 20260814
 method_contracts:
   direct-centered-query-radius-select-formal:
@@ -62,6 +78,8 @@ method_contracts:
     dispatch_module: custom_components.anonymous_moe_direct_debug_centered_query_radius_select_formal_moe_load_balance_runtime
     dispatch_attribute: moe_general_routing_inputs
     dispatch_kind: routing_inputs
+    score_extractor: hybrid_v3_result_additive_bias
+    score_representation: sigmoid_probabilities
     router_row_selector: module.moe.router.weight
   sign-bias-sigmoid-normalized:
     family: formal_v3
@@ -72,6 +90,8 @@ method_contracts:
     dispatch_module: custom_components.moe_load_balance_formal_v3
     dispatch_attribute: moe_general_routing_inputs
     dispatch_kind: routing_inputs
+    score_extractor: layer_metrics_additive_bias
+    score_representation: sigmoid_probabilities
     router_row_selector: module.moe.router.weight
   online-kmeans-paper:
     family: formal_v3
@@ -82,6 +102,8 @@ method_contracts:
     dispatch_module: custom_models.moe_transformer.geometric_power_router_formal_v3
     dispatch_attribute: moe_general_routing_inputs
     dispatch_kind: routing_inputs
+    score_extractor: geometric_selection_minus_bias
+    score_representation: cosine
     router_row_selector: NOT_APPLICABLE
     selector_owner: geo_router
   aux-loss-paper-aligned:
@@ -93,6 +115,8 @@ method_contracts:
     dispatch_module: sonicmoe.functional
     dispatch_attribute: TC_Softmax_Topk_Router_Function
     dispatch_kind: fused_topk_apply
+    score_extractor: fused_softmax
+    score_representation: softmax_probabilities
     router_row_selector: module.moe.router.weight
   sign-bias-original:
     family: formal_v3
@@ -103,6 +127,8 @@ method_contracts:
     dispatch_module: custom_components.moe_load_balance_formal_v1
     dispatch_attribute: moe_general_routing_inputs
     dispatch_kind: routing_inputs
+    score_extractor: layer_metrics_additive_bias
+    score_representation: sigmoid_probabilities
     router_row_selector: module.moe.router.weight
 applicability:
   pos: {status: NOT_RUN_MISSING_GOLD_LABELS}

@@ -95,7 +95,16 @@ except ImportError:
     pass
 
 _modules = [
+    'custom_models.sba',
+    'custom_models.universal_transformer',
+    'custom_models.loop_transformer',
+    'custom_models.kimi_linear',
     'custom_models.moe_transformer',
+    'custom_models.moe_loop_transformer',
+    'custom_models.mole',
+    'custom_models.mole_loop',
+    'custom_models.mole_parscale',
+    'custom_models.parscale',
 ]
 
 import importlib as _importlib

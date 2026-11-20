@@ -1005,7 +1005,9 @@ class ParallelAwareDataLoader(StatefulDataLoader, Stateful):
         snapshot_every_n_steps: Optional[int] = 1,
     ):
         # PyTorch forbids a non-None prefetch_factor when num_workers == 0
-        # (single-process loading does no prefetching). Normalise it here.
+        # (single-process loading does no prefetching). Callers that disable
+        # workers -- e.g. the router-health anchor-batch builder -- would
+        # otherwise hit ValueError, so normalise it here.
         if num_workers == 0:
             prefetch_factor = None
         kwargs = dict(

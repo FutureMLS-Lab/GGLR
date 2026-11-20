@@ -1,0 +1,34 @@
+# Set input to the evaluation output directory to aggregate fresh runs.
+input: recorded_accuracy.csv
+evaluation_seeds: [42, 43, 44]
+tasks:
+  hellaswag: HellaSwag
+  piqa: PIQA
+  arc_easy: ARC-Easy
+  arc_challenge: ARC-Challenge
+  sst2: SST-2
+methods:
+  aux:
+    label: Auxiliary-loss balancing
+    training_seeds: [42]
+  raw:
+    label: Original LFB
+    training_seeds: [42, 43, 44]
+  norm:
+    label: LFB + gain normalization
+    training_seeds: [42, 43, 44]
+  kmeans:
+    label: Online K-means
+    training_seeds: [42]
+  global-batch-lbl:
+    label: Global-batch LBL
+    training_seeds: [42]
+  simbal:
+    label: Original LFB + SimBal
+    training_seeds: [42]
+  ac:
+    label: AC, previous-layer MAD
+    training_seeds: [42]
+  gglr:
+    label: GGLR
+    training_seeds: [42, 43, 44]

@@ -232,13 +232,58 @@ class JobConfig:
             help="Use distributed muon (allgather-based) instead of parallel muon (all2all-based). "
                  "More stable for multi-node training at the cost of redundant computation.",
         )
+        self.parser.add_argument(
+            "--optimizer.decouple_aux",
+            action="store_true",
+            help="Decouple the optimizer update for the auxiliary loss. When set, the trainer "
+                 "runs two backward passes per micro-batch (one for the LM loss, one for the raw "
+                 "aux loss) and applies two optimizer instances independently from the same pre-step "
+                 "weights, then combines the updates as p <- p - (delta_lm + aux_loss_coef * delta_aux). "
+                 "Weight decay is applied only by the LM-loss optimizer; the aux-loss optimizer uses WD=0. "
+                 "Ignored for aux_loss_type in {loss_free, loss_free_exploration} since their aux loss "
+                 "is logging-only.",
+        )
         # ----- Hyperball (post-step Frobenius projection) -----
         # See custom_components/hyperball.py for the math. This is a
         # post-step hook (NOT a separate optimizer): after every optimizer
         # step, each constrained 2-D weight is projected back
         # onto the Frobenius hypersphere of radius ||p_init||_F.
         # For 3-D MoE tensors the projection is per-expert.
+        self.parser.add_argument(
+            "--optimizer.enable_hyperball",
+            action="store_true",
+            help="Enable the Hyperball post-step projection: after each optimizer step, "
+                 "rescale each constrained 2-D / 3-D weight back to its initial Frobenius "
+                 "norm (per-expert for 3-D MoE tensors). Pairs naturally with AdamW or Muon.",
+        )
+        self.parser.add_argument(
+            "--optimizer.hyperball_include_experts",
+            dest="optimizer.hyperball_include_experts",
+            action="store_true", default=True,
+            help="Include 3-D MoE expert tensors in the hyperball-constrained set "
+                 "(default: True; per-expert Frobenius projection). Pass "
+                 "--optimizer.no_hyperball_include_experts to constrain only 2-D weights.",
+        )
+        self.parser.add_argument(
+            "--optimizer.no_hyperball_include_experts",
+            dest="optimizer.hyperball_include_experts",
+            action="store_false",
+            help="Exclude 3-D MoE expert tensors from hyperball; only 2-D weights are "
+                 "constrained. Useful as an ablation against the per-expert default.",
+        )
 
+        self.parser.add_argument(
+            "--optimizer.geo_proj_lr_mult", type=float, default=1.0,
+            help="Learning-rate multiplier on the geometric-router low-rank "
+                 "routing projection W (the X-MoE d_e matrix, FQN substring "
+                 "'geo_router.proj.'). When != 1.0, that weight is split into "
+                 "its own Muon param group with lr = optimizer.lr * this value; "
+                 "the WSD/cosine schedule SHAPE is unchanged because LambdaLR "
+                 "scales every group by its own initial_lr. Default 1.0 = the "
+                 "projection trains at the same base LR as the rest of the Muon "
+                 "set. Only the Muon (--optimizer.enable_muon) container honours "
+                 "this; it is a no-op for plain AdamW.",
+        )
         # lr scheduler configs
         self.parser.add_argument(
             "--lr_scheduler.warmup_steps",
@@ -328,15 +373,6 @@ class JobConfig:
             type=int,
             default=10000,
             help="How many train steps to run",
-        )
-        self.parser.add_argument(
-            "--training.observation_steps",
-            type=int,
-            default=0,
-            help=(
-                "Stop after this many applied optimizer updates while preserving "
-                "the full --training.steps and learning-rate schedule; 0 disables."
-            ),
         )
         self.parser.add_argument(
             "--training.max_norm",
@@ -609,6 +645,117 @@ class JobConfig:
             action="store_true",
             help="Whether to log metrics to Weights & Biases",
         )
+        self.parser.add_argument(
+            "--metrics.enable_pes",
+            action="store_true",
+            help="Whether to log Pairwise Expert Similarity (PES) metrics for MoE models",
+        )
+        self.parser.add_argument(
+            "--metrics.pes_token_sample_size",
+            type=int,
+            default=64,
+            help=(
+                "Number of local tokens to sample per forward pass for exact PES computation. "
+                "Use <= 0 to evaluate all local tokens, which can be expensive."
+            ),
+        )
+        self.parser.add_argument(
+            "--metrics.pes_log_per_layer",
+            action="store_true",
+            help="Whether to log PES for each MoE layer in addition to summary metrics",
+        )
+        self.parser.add_argument(
+            "--metrics.pes_on_validation_anchor",
+            default=False,
+            action=argparse.BooleanOptionalAction,
+            help=(
+                "Compute PES / centroidal-convergence metrics on the FIXED "
+                "validation-anchor batch (the same held-out, seeded token set "
+                "used by the routing-disagreement probe, sized by "
+                "--metrics.router_health_anchor_tokens) via one extra no-grad "
+                "forward per log step, instead of subsampling each live training "
+                "micro-batch. Lower-variance and held-out, so the PES/centroidal "
+                "curves reflect model change rather than batch noise and are "
+                "directly comparable across runs. Also emits a held-out "
+                "router_health/val_override_rate. Requires --validation.data_files; "
+                "when those are unset this silently falls back to live per-batch "
+                "PES. Default: False."
+            ),
+        )
+        self.parser.add_argument(
+            "--metrics.enable_routing_variance",
+            action="store_true",
+            help="Whether to log routing variance metric for MoE models",
+        )
+        self.parser.add_argument(
+            "--metrics.enable_load_balance",
+            action="store_true",
+            help="Whether to log MoE EMA load-balance (max/min/std) metrics for moe_transformer",
+        )
+        self.parser.add_argument(
+            "--metrics.router_health",
+            default=True,
+            action=argparse.BooleanOptionalAction,
+            help=(
+                "Whether to log router-health diagnostics for moe_transformer: "
+                "(1) BSR (Bias-to-Score Ratio, loss-free types only) and "
+                "(2) Routing Disagreement (Temporal Disagreement of the top-k "
+                "expert set on a fixed anchor batch sampled from the validation "
+                "set). During training, "
+                "mean SimBal is always logged as router_health/router_orth_loss; "
+                "when orth_loss_coef > 0 it is also logged under loss/orth_* and "
+                "folded out of the reported loss/lm_loss decomposition. "
+                "BSR and disagreement are logged "
+                "as a single mean value across MoE layers under router_health/* "
+                "at the regular wandb log frequency. Default: True. "
+                "Pass --metrics.no-router_health to disable."
+            ),
+        )
+        self.parser.add_argument(
+            "--metrics.router_health_anchor_tokens",
+            type=int,
+            default=256,
+            help=(
+                "Number of anchor tokens used by the routing-disagreement probe. "
+                "Drawn with a fixed seed from the first validation batch (or the "
+                "first training batch as a fallback) and frozen for the run."
+            ),
+        )
+        self.parser.add_argument(
+            "--metrics.router_health_anchor_seed",
+            type=int,
+            default=1234,
+            help=(
+                "Seed used to randomly sample anchor token positions from the "
+                "first validation batch for the routing-disagreement probe."
+            ),
+        )
+        self.parser.add_argument(
+            "--metrics.router_health_disagreement",
+            default=False,
+            action=argparse.BooleanOptionalAction,
+            help=(
+                "Whether to run the routing-disagreement probe (extra no-grad "
+                "forward over a fixed anchor batch + per-layer Temporal "
+                "Disagreement tracking: the mean fraction of each token's top-k "
+                "routed-expert SET that changes between probes, 1 - intersection). "
+                "BSR is unaffected by this flag. ENABLED BY DEFAULT via the "
+                "ROUTER_HEALTH_DISAGREEMENT env var (default on); this argparse "
+                "flag only UPGRADES that decision and cannot disable it -- set "
+                "ROUTER_HEALTH_DISAGREEMENT=0 to turn the probe off. Has no "
+                "effect when --metrics.no-router_health is also set."
+            ),
+        )
+        # Deprecated alias for --metrics.router_health_disagreement, kept so
+        # existing launch commands / configs that pass the old flag still enable
+        # the probe (now reporting Temporal Disagreement). train.py reads both
+        # dests. Prefer --metrics.router_health_disagreement.
+        self.parser.add_argument(
+            "--metrics.router_health_persistence",
+            default=False,
+            action=argparse.BooleanOptionalAction,
+            help=argparse.SUPPRESS,
+        )
         # validation configs (post-training held-out evaluation)
         self.parser.add_argument(
             "--validation.enabled",
@@ -679,6 +826,31 @@ class JobConfig:
             type=int,
             default=0,
             help="Validation sequence length. 0 means use --training.seq_len.",
+        )
+        self.parser.add_argument(
+            "--validation.pes_token_sample_size",
+            type=int,
+            default=1024,
+            help=(
+                "Token sample size for PES on the validation set. Larger than the "
+                "training default (64) to give a tighter PES estimate. PES is "
+                "O(sample^2 * d_model) per layer."
+            ),
+        )
+        self.parser.add_argument(
+            "--validation.enable_pes",
+            action="store_true",
+            help="Whether to compute PES metrics during the validation pass.",
+        )
+        self.parser.add_argument(
+            "--validation.enable_routing_variance",
+            action="store_true",
+            help="Whether to compute routing-variance metrics during the validation pass.",
+        )
+        self.parser.add_argument(
+            "--validation.enable_load_balance",
+            action="store_true",
+            help="Whether to compute EMA load-balance (max/min/std) metrics during the validation pass.",
         )
         self.parser.add_argument(
             "--validation.seed",
@@ -861,6 +1033,52 @@ class JobConfig:
         self.parser.add_argument(
             "--checkpoint.no_initial_load_model_weights_only",
             dest='checkpoint.initial_load_model_weights_only', action="store_false",
+        )
+        self.parser.add_argument(
+            "--checkpoint.initial_load_sv_normalize",
+            type=str,
+            default="none",
+            choices=["none", "spectral", "random", "constant_one"],
+            help="""
+                Pre-phase-2 singular-value normalization, applied once
+                immediately after loading the checkpoint at
+                --checkpoint.initial_load_path and before training begins.
+                Only effective when --checkpoint.initial_load_path is set.
+                  none     : no-op (default).
+                  spectral : rescale every constrained weight matrix W so
+                             ||W||_2 = R, where R depends on (d_out, d_in)
+                             via --checkpoint.initial_load_sv_norm_radius_mode
+                             and --checkpoint.initial_load_sv_norm_radius_scaler
+                             (same formulas as MuonSpectralSphere).
+                  random   : SVD W = U S V^T, replace each singular value
+                             with an iid sample from U(0, 2R) (mean = R),
+                             then rebuild W. Keeps the singular subspaces
+                             from the phase-1 checkpoint but randomizes the
+                             spectrum. Seed via
+                             --checkpoint.initial_load_sv_norm_random_seed.
+                Scope mirrors Muon's default_is_muon predicate: 2-D attention
+                / FFN / router weights and 3-D MoE expert tensors (per-expert);
+                embeddings, lm_head, and norm parameters are skipped.
+            """,
+        )
+        self.parser.add_argument(
+            "--checkpoint.initial_load_sv_norm_radius_mode",
+            type=str,
+            default="spectral_mup",
+            choices=["spectral_mup", "spectral_kaiming", "align_adam_rms"],
+            help="Radius mode for spectral SV normalization. See custom_components/muon_spectral_sphere._compute_R.",
+        )
+        self.parser.add_argument(
+            "--checkpoint.initial_load_sv_norm_radius_scaler",
+            type=float,
+            default=1.0,
+            help="Per-matrix radius scaler c. R = c * f(d_out, d_in) for the selected radius mode.",
+        )
+        self.parser.add_argument(
+            "--checkpoint.initial_load_sv_norm_random_seed",
+            type=int,
+            default=0,
+            help="Seed for the 'random' SV init method. Same seed across ranks (the full tensor is replicated before write-back, so spectra must match).",
         )
         self.parser.add_argument(
             "--checkpoint.interval",

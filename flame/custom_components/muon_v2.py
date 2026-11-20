@@ -517,7 +517,10 @@ def _update_param(p, state, lr, adjusted_lr, weight_decay, rank,
 
 
 def default_is_muon(name, x):
-    skip_keys = ["embeddings", "lm_head", "model.norm"]
+    # "scaling_": factored rotation×scaling MoE scaling vectors → AdamW, never
+    # Muon (see rotational_scaling_moe.SCALING_PARAM_PREFIX). Rotation matrices
+    # are not skipped and stay on Muon.
+    skip_keys = ["embeddings", "lm_head", "model.norm", "scaling_"]
     return x.ndim >= 2 and not any(key in name for key in skip_keys)
 
 
@@ -616,6 +619,7 @@ class Muon(torch.optim.Optimizer):
         adamw_betas: The betas for the internal AdamW.
         adamw_eps: The epsilon for the internal AdamW.
         none_grad: Whether to set p.grad to None after gathering the gradients. This can save memory.
+        debug: Whether to print debug information.
         clip_info : Configuration for QK clipping. Expected keys:
             - "q_indices" (list[int]): Indices of query heads to consider.
             - "k_indices" (list[int]): Indices of key heads to consider.
@@ -651,6 +655,7 @@ class Muon(torch.optim.Optimizer):
                  adamw_betas=(0.9, 0.95),
                  adamw_eps=1e-8,
                  none_grad=True,
+                 debug=False,
                  clip_config={
                      "q_indices": [],
                      "k_indices": [],
@@ -687,6 +692,7 @@ class Muon(torch.optim.Optimizer):
 
         self.comm_stream = torch.cuda.Stream()
         self.compute_stream = torch.cuda.Stream()
+        self.debug = debug
         self.clip_config = clip_config
         self.warmup_step = warmup_step
         self.chunk_size = chunk_size
@@ -743,6 +749,7 @@ class Muon(torch.optim.Optimizer):
         param_to_state = {}
         param_to_flops = {}
 
+        total_flops = 0
         for p in params:
             g = p.grad
             if g is None:
@@ -751,6 +758,11 @@ class Muon(torch.optim.Optimizer):
 
             flops = self._calc_flops(g, group["ns_steps"])
             param_to_flops[id(p)] = flops
+            total_flops += flops
+
+        if self.debug:
+            print(f"Total TFLOPs for Muon: {total_flops / 1e12:.2f} TFLOPs",
+                  flush=True)
 
         paired = list(zip(names, params))
 

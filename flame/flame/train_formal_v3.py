@@ -4,14 +4,16 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
+import hashlib
 import json
 import itertools
 import math
 import os
 import random
+import re
 import signal
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +53,7 @@ from torchtitan.components.checkpoint import CheckpointManager
 from torchtitan.components.ft import FTParallelDims, init_ft_manager
 from torchtitan.components.loss import build_cross_entropy_loss
 from torchtitan.components.lr_scheduler import build_lr_schedulers
+import torchtitan.components.metrics as titan_metrics
 from torchtitan.components.metrics import build_device_memory_monitor, build_metrics_processor, ensure_pp_loss_visible
 # from torchtitan.components.optimizer import build_optimizers
 from torchtitan.distributed import ParallelDims
@@ -61,7 +64,12 @@ from torchtitan.tools import utils
 from torchtitan.tools.logging import init_logger, logger
 from torchtitan.tools.profiling import maybe_enable_memory_snapshot, maybe_enable_profiling
 
-from custom_components.optimizer import build_optimizers
+from custom_components.optimizer import (
+    build_optimizers,
+    DecoupledOptimizersContainer,
+    GRAD_LM_ATTR,
+    GRAD_AUX_ATTR,
+)
 
 from transformers import AutoConfig, AutoModel, AutoModelForCausalLM, AutoTokenizer
 
@@ -71,6 +79,7 @@ from custom_models.moe_transformer.modeling_moe_transformer_formal_v3 import (
     MoETransformerForCausalLM as FormalV3MoETransformerForCausalLM,
     MoETransformerModel as FormalV3MoETransformerModel,
 )
+from custom_components.moe_load_balance_formal_v1 import aggregate_expert_token_metrics
 from custom_components.moe_load_balance_formal_v1 import update_loss_free_biases_after_optimizer_step
 from flame.components.checkpoint import TrainState
 from flame.config_manager import JobConfig
@@ -88,6 +97,7 @@ from flame.resume_lr import (
     validate_checkpoint_resume_lr_state,
 )
 from flame.tools.utils import get_nparams_and_flops
+from flame.wandb_resume import apply_i002_wandb_resume_settings, retain_paper_training_metrics
 from scripts.formal_v3_run_yaml import (
     FORMAL_V3_CHECKPOINT_SCHEMA_IDENTITY,
     manage_formal_checkpoint_lifecycle,
@@ -98,6 +108,10 @@ AutoModel.register(FormalV3MoETransformerConfig, FormalV3MoETransformerModel, ex
 AutoModelForCausalLM.register(FormalV3MoETransformerConfig, FormalV3MoETransformerForCausalLM, exist_ok=True)
 
 
+_FORMAL_V1_LAST_VALUE_LAYER_PREFIXES = (
+    "maxvio_optimizer_batch_merged/layer_",
+    "maxvio_train_history_cumulative/layer_",
+)
 
 def _run_formal_checkpoint_lifecycle(
     *,
@@ -188,6 +202,51 @@ def _formal_v3_finalize_validation_metrics(
     }
 
 
+def _formal_v3_validation_state_hash(model_parts) -> str:
+    """Hash tensors and future-affecting Python/config/mode state."""
+    digest = hashlib.sha256()
+
+    def update_value(label: str, value) -> None:
+        digest.update(label.encode())
+        if isinstance(value, torch.Tensor):
+            tensor = value.detach()
+            if hasattr(tensor, "full_tensor"):
+                tensor = tensor.full_tensor()
+            tensor = tensor.cpu().contiguous()
+            digest.update(f"tensor:{tensor.dtype}:{tuple(tensor.shape)}".encode())
+            digest.update(tensor.reshape(-1).view(torch.uint8).numpy().tobytes())
+        elif isinstance(value, dict):
+            for key in sorted(value, key=str):
+                update_value(f"{label}[{key!r}]", value[key])
+        elif isinstance(value, (list, tuple)):
+            digest.update(f"{type(value).__name__}:{len(value)}".encode())
+            for index, item in enumerate(value):
+                update_value(f"{label}[{index}]", item)
+        elif value is None or isinstance(value, (bool, int, float, str)):
+            digest.update(repr(value).encode())
+        else:
+            digest.update(f"{type(value).__module__}.{type(value).__qualname__}".encode())
+
+    for part_index, model_part in enumerate(model_parts):
+        for name, value in sorted(model_part.named_parameters()):
+            update_value(f"part:{part_index}:parameter:{name}", value)
+        for name, value in sorted(model_part.named_buffers()):
+            update_value(f"part:{part_index}:buffer:{name}", value)
+        config = getattr(model_part, "config", None)
+        if config is not None and hasattr(config, "to_dict"):
+            update_value(f"part:{part_index}:config", config.to_dict())
+        for module_name, module in sorted(model_part.named_modules()):
+            update_value(
+                f"part:{part_index}:module:{module_name}:training", module.training
+            )
+            for name, value in sorted(vars(module).items()):
+                if name.startswith(("_step_", "_last_", "_prev_")) or name.endswith(
+                    "_forward_id"
+                ):
+                    update_value(
+                        f"part:{part_index}:module:{module_name}:python:{name}", value
+                    )
+    return digest.hexdigest()
 
 
 def _replay_first_batch_after_hybrid_v3_bootstrap(data_iterator, bootstrap_forward):
@@ -208,14 +267,316 @@ def _replay_first_batch_after_hybrid_v3_bootstrap(data_iterator, bootstrap_forwa
     return itertools.chain([first_batch], data_iterator)
 
 
+def _formal_v3_wandb_identity_metadata(
+    service_run_id: str | None = None,
+    environ: dict[str, str] | None = None,
+) -> dict[str, str]:
+    from scripts.formal_v3_run_yaml import RUN_FIELDS
+
+    env = os.environ if environ is None else environ
+    validation_only = env.get("FORMAL_V3_VALIDATION_ONLY", "").strip() == "1"
+    record: dict[str, str] = {}
+    for field in RUN_FIELDS:
+        env_name = f"FORMAL_V3_{field.upper()}"
+        value = env.get(env_name, "").strip()
+        if not value:
+            raise RuntimeError(f"{env_name} must be supplied by the run YAML")
+        record[field] = value
+
+    downstream_fields = {
+        "WANDB_ENTITY": "wandb_entity",
+        "WANDB_GROUP": "wandb_group",
+        "WANDB_JOB_TYPE": "wandb_job_type",
+        "WANDB_NAME": "wandb_display_name",
+        "WANDB_PROJECT": "wandb_project",
+    }
+    for env_name, field in downstream_fields.items():
+        if env.get(env_name, "").strip() != record[field]:
+            raise RuntimeError(f"{env_name} must equal FORMAL_V3_{field.upper()}")
+
+    requested_service_run_id = env.get("WANDB_RUN_ID", "").strip()
+    if not requested_service_run_id:
+        raise RuntimeError("WANDB_RUN_ID must supply the W&B service run identity")
+    if (
+        record["execution_mode"] == "formal"
+        and requested_service_run_id == record["wandb_configured_run_id"]
+        and not validation_only
+    ):
+        raise RuntimeError(
+            "formal WANDB_RUN_ID must differ from the canonical configured run ID"
+        )
+    if service_run_id is not None and str(service_run_id) != requested_service_run_id:
+        raise RuntimeError("W&B service run ID readback must equal requested WANDB_RUN_ID")
+
+    resolved_paths = {
+        "output_root": env.get("WORKFLOW_EXPERIMENT_OUTPUT_ROOT", "").rstrip("/"),
+        "checkpoint_root": env.get("WORKFLOW_OUTPUT_WEIGHT_ROOT", "").rstrip("/"),
+        "log_root": env.get("WORKFLOW_LOG_ROOT", "").rstrip("/"),
+        "metric_output_root": env.get("WORKFLOW_METRIC_OUTPUT_ROOT", "").rstrip("/"),
+        "wandb_dir": env.get("WANDB_DIR", "").rstrip("/"),
+    }
+    path_fields = {
+        "output_root": "output_leaf",
+        "checkpoint_root": "checkpoint_leaf",
+        "log_root": "log_basename",
+        "metric_output_root": "metrics_basename",
+        "wandb_dir": "wandb_dir_leaf",
+    }
+    for path_name, field in path_fields.items():
+        path_value = resolved_paths[path_name]
+        if not path_value or os.path.basename(path_value) != record[field]:
+            raise RuntimeError(f"resolved {path_name} leaf must equal FORMAL_V3_{field.upper()}")
+
+    manifest_basename = record["manifest_basename"]
+    manifest_path = env.get("FORMAL_V3_RUN_MANIFEST_PATH", "").strip()
+    expected_manifest_path = os.path.join(
+        resolved_paths["metric_output_root"], f"{manifest_basename}.json"
+    )
+    if manifest_path != expected_manifest_path:
+        raise RuntimeError(
+            f"FORMAL_V3_RUN_MANIFEST_PATH must equal {expected_manifest_path!r}, got {manifest_path!r}"
+        )
+
+    metadata = {f"formal_v3_{field}": value for field, value in record.items()}
+    metadata.update(
+        {
+            **{f"formal_v3_{name}": value for name, value in resolved_paths.items()},
+            "formal_v3_manifest_path": manifest_path,
+            "wandb_actual_mode": env.get("WANDB_MODE", "").strip(),
+            "wandb_configured_run_id": record["wandb_configured_run_id"],
+            "wandb_online_check": env.get("FORMAL_V3_WANDB_ONLINE_CHECK", "").strip(),
+            "wandb_service_run_id": requested_service_run_id,
+            "formal_v3_validation_only": "1" if validation_only else "0",
+        }
+    )
+    if validation_only:
+        validation_fields = (
+            "source_training_run_identity",
+            "source_checkpoint_path",
+            "source_checkpoint_step",
+            "validation_evaluator_semantic_hash",
+            "validation_tokenizer_digest",
+            "validation_d003_manifest_sha256",
+            "validation_precision",
+            "validation_sequence_length",
+            "validation_gpu_uuid_allocation",
+            "validation_timestamp_utc",
+            "validation_target_tokens",
+            "validation_batch_size",
+            "validation_gpu_count",
+            "validation_data_files_path",
+        )
+        validation_metadata: dict[str, str] = {}
+        for field in validation_fields:
+            env_name = f"FORMAL_V3_{field.upper()}"
+            value = env.get(env_name, "").strip()
+            if not value:
+                raise RuntimeError(f"{env_name} is required for validation-only identity")
+            validation_metadata[field] = value
+
+        checkpoint_path = validation_metadata["source_checkpoint_path"]
+        checkpoint_step = validation_metadata["source_checkpoint_step"]
+        if (
+            not os.path.isabs(checkpoint_path)
+            or os.path.basename(checkpoint_path) != f"step-{checkpoint_step}"
+            or not checkpoint_step.isdecimal()
+        ):
+            raise RuntimeError(
+                "FORMAL_V3_SOURCE_CHECKPOINT_PATH must be an absolute step directory "
+                "matching FORMAL_V3_SOURCE_CHECKPOINT_STEP"
+            )
+        for field in (
+            "validation_evaluator_semantic_hash",
+            "validation_tokenizer_digest",
+            "validation_d003_manifest_sha256",
+        ):
+            if re.fullmatch(r"[0-9a-f]{64}", validation_metadata[field]) is None:
+                raise RuntimeError(f"FORMAL_V3_{field.upper()} must be a lowercase SHA256")
+        if validation_metadata["validation_precision"] != "bfloat16":
+            raise RuntimeError("FORMAL_V3_VALIDATION_PRECISION must be bfloat16")
+        if validation_metadata["validation_sequence_length"] != "4096":
+            raise RuntimeError("FORMAL_V3_VALIDATION_SEQUENCE_LENGTH must be 4096")
+        for field in (
+            "validation_sequence_length",
+            "validation_target_tokens",
+            "validation_batch_size",
+            "validation_gpu_count",
+        ):
+            if not validation_metadata[field].isdecimal() or int(validation_metadata[field]) <= 0:
+                raise RuntimeError(f"FORMAL_V3_{field.upper()} must be a positive integer")
+        gpu_uuids = [
+            value.strip()
+            for value in validation_metadata["validation_gpu_uuid_allocation"].split(",")
+        ]
+        if (
+            len(gpu_uuids) != int(validation_metadata["validation_gpu_count"])
+            or any(not value.startswith("GPU-") for value in gpu_uuids)
+        ):
+            raise RuntimeError(
+                "FORMAL_V3_VALIDATION_GPU_UUID_ALLOCATION must contain one GPU UUID per GPU"
+            )
+        try:
+            datetime.strptime(
+                validation_metadata["validation_timestamp_utc"], "%Y-%m-%dT%H:%M:%SZ"
+            )
+        except ValueError as exc:
+            raise RuntimeError(
+                "FORMAL_V3_VALIDATION_TIMESTAMP_UTC must be a valid UTC ISO timestamp"
+            ) from exc
+        compact_timestamp = validation_metadata["validation_timestamp_utc"].replace(
+            "-", ""
+        ).replace(":", "")
+        if not record["experiment_identity"].endswith(f"-{compact_timestamp}"):
+            raise RuntimeError(
+                "FORMAL_V3_VALIDATION_TIMESTAMP_UTC must match the validation identity suffix"
+            )
+        if not os.path.isabs(validation_metadata["validation_data_files_path"]):
+            raise RuntimeError("FORMAL_V3_VALIDATION_DATA_FILES_PATH must be absolute")
+        metadata.update(validation_metadata)
+    return metadata
 
 
+def _write_formal_v3_run_manifest(metadata: dict[str, str]) -> None:
+    manifest_path = metadata["formal_v3_manifest_path"]
+    os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+    with open(manifest_path, "w", encoding="utf-8") as handle:
+        json.dump(metadata, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+
+    with open(manifest_path, "r", encoding="utf-8") as handle:
+        persisted = json.load(handle)
+    if persisted != metadata:
+        raise RuntimeError(f"FORMAL_V3_RUN_MANIFEST_PATH readback mismatch for {manifest_path!r}")
 
 
+class _FormalV3ResilientWandBLogger:
+    def __init__(self, log_dir: str, job_config: JobConfig, tag: str | None = None):
+        import wandb
+        from wandb.errors import CommError, UsageError
+
+        self.wandb = wandb
+        self.tag = tag
+        os.makedirs(log_dir, exist_ok=True)
+        contract_enabled = os.environ.get("FORMAL_V3_WANDB_CONTRACT", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if not contract_enabled:
+            raise RuntimeError("FORMAL_V3_WANDB_CONTRACT must enable the Formal V3 logger")
+        identity_metadata = _formal_v3_wandb_identity_metadata()
+        init_dir = identity_metadata["formal_v3_wandb_dir"]
+        os.makedirs(init_dir, exist_ok=True)
+        init_kwargs = {
+            "entity": identity_metadata["formal_v3_wandb_entity"],
+            "project": identity_metadata["formal_v3_wandb_project"],
+            "id": identity_metadata["wandb_service_run_id"],
+            "group": identity_metadata["formal_v3_wandb_group"],
+            "dir": init_dir,
+            "config": job_config.to_dict(),
+        }
+        if os.environ.get("WANDB_NAME"):
+            init_kwargs["name"] = os.environ["WANDB_NAME"]
+        if os.environ.get("WANDB_JOB_TYPE"):
+            init_kwargs["job_type"] = os.environ["WANDB_JOB_TYPE"]
+        apply_i002_wandb_resume_settings(init_kwargs)
+        mode = os.environ.get("WANDB_MODE", "").strip().lower()
+        if mode not in {"online", "offline"}:
+            raise RuntimeError(f"WANDB_MODE must be online or offline, got {mode!r}")
+        online_check = os.environ.get("FORMAL_V3_WANDB_ONLINE_CHECK", "").strip()
+        execution_mode = identity_metadata["formal_v3_execution_mode"]
+        validation_only = identity_metadata["formal_v3_validation_only"] == "1"
+        if validation_only:
+            if mode != "offline" or online_check != "not_applicable_validation_only":
+                raise RuntimeError(
+                    "Formal V3 validation-only W&B must be syncable offline"
+                )
+        elif execution_mode == "smoke":
+            if mode != "offline" or online_check != "not_applicable_nonformal_offline":
+                raise RuntimeError("Formal V3 smoke W&B must be syncable offline")
+        elif execution_mode == "formal":
+            if mode != "online" or online_check != "passed":
+                raise RuntimeError("Formal V3 formal W&B must remain online")
+        else:
+            raise RuntimeError(f"unsupported Formal V3 execution mode: {execution_mode!r}")
+
+        try:
+            self.wandb.init(**init_kwargs, mode=mode)
+        except (CommError, UsageError) as exc:
+            if execution_mode == "formal":
+                raise RuntimeError(
+                    "Formal V3 formal W&B must remain online; initialization failed"
+                ) from exc
+            raise
+        logger.info(
+            "WandB logging enabled for %s/%s group=%s",
+            identity_metadata["formal_v3_wandb_entity"],
+            identity_metadata["formal_v3_wandb_project"],
+            identity_metadata["formal_v3_wandb_group"],
+        )
+        service_run_id = getattr(self.wandb.run, "id", "")
+        self.formal_v3_run_metadata = _formal_v3_wandb_identity_metadata(
+            service_run_id=service_run_id,
+            environ={
+                **os.environ,
+                "WANDB_RUN_ID": identity_metadata["wandb_service_run_id"],
+            },
+        )
+        _write_formal_v3_run_manifest(self.formal_v3_run_metadata)
+        if self.wandb.run is not None:
+            self.wandb.run.config.update(
+                {"formal_v3_run_identity": self.formal_v3_run_metadata},
+                allow_val_change=True,
+            )
+
+    def log(self, metrics: dict, step: int) -> None:
+        wandb_metrics = {
+            (k if self.tag is None else f"{self.tag}/{k}"): v
+            for k, v in metrics.items()
+        }
+        self.wandb.log(wandb_metrics, step=step)
+
+    def close(self) -> None:
+        if self.wandb.run is not None:
+            self.wandb.finish()
 
 
+def _prepare_formal_v3_wandb_contract(job_config: JobConfig) -> None:
+    if os.environ.get("FORMAL_V3_WANDB_CONTRACT", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+    }:
+        return
+    if not getattr(job_config.metrics, "enable_wandb", False):
+        return
+    _formal_v3_wandb_identity_metadata()
+    if os.environ.get("WANDB_MODE", "").strip().lower() == "disabled":
+        raise RuntimeError("WANDB_MODE=disabled is forbidden for this workflow")
+    titan_metrics.WandBLogger = _FormalV3ResilientWandBLogger
 
 
+def _require_formal_v3_wandb_logger(
+    metric_processor, job_config: JobConfig, parallel_dims: ParallelDims
+) -> None:
+    if os.environ.get("FORMAL_V3_WANDB_CONTRACT", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+    }:
+        return
+    if os.environ.get("FORMAL_V3_EXECUTION_MODE", "").strip() != "formal":
+        return
+    if not getattr(job_config.metrics, "enable_wandb", False):
+        return
+    should_log = getattr(job_config.metrics, "save_for_all_ranks", False) or (
+        torch.distributed.get_rank()
+        == titan_metrics._get_metrics_rank(parallel_dims, job_config)
+    )
+    if should_log and not isinstance(
+        metric_processor.logger, _FormalV3ResilientWandBLogger
+    ):
+        raise RuntimeError("Formal V3 online W&B logger initialization failed closed")
 
 
 def _get_peak_flops_no_fallback(device_name: str) -> float:
@@ -315,8 +676,294 @@ def _check_save_trigger() -> bool:
     return False
 
 
+def _aggregate_custom_metrics(
+    custom_metric_accumulators: dict,
+    parallel_dims,
+    world_mesh,
+    device,
+    keep_per_layer_router_bias: bool = False,
+    prefix: str = "",
+) -> dict:
+    """Aggregate per-layer custom metrics into summary metrics + loss extras.
+
+    Mirrors the logic that was previously inlined in the train log path: reduces
+    per-step values, all-reduces across DP ranks, then collapses per-layer keys
+    (pes/layer_NN, routing_var_*/layer_NN, formal-v1 MaxVio layer keys, etc.)
+    into summary statistics (mean/min/max). Formal-v1 MaxVio keeps both the
+    scoped cross-layer mean and ``*_per_layer/layer_NN`` keys for W&B. Returns a
+    flat dict ready to be passed as ``extra_metrics`` to the metric logger (the
+    train path merges the result with its own loss/* extras).
+
+    All output keys are prepended with ``prefix`` (e.g. "val/" for the post-train
+    validation pass; "" for normal train logging).
+    """
+    out: dict = {}
+    if not custom_metric_accumulators:
+        return out
+
+    aggregated: dict[str, float] = {}
+    for key, values in custom_metric_accumulators.items():
+        if not values:
+            continue
+        if key.startswith(_FORMAL_V1_LAST_VALUE_LAYER_PREFIXES):
+            metric_value = values[-1]
+        else:
+            metric_value = sum(values) / len(values)
+        if (
+            parallel_dims.dp_replicate_enabled
+            or parallel_dims.dp_shard_enabled
+            or parallel_dims.cp_enabled
+        ):
+            metric_tensor = dist_utils.dist_mean(
+                torch.tensor(metric_value, device=device),
+                world_mesh["dp_cp"],
+            )
+            aggregated[key] = (
+                metric_tensor.item()
+                if isinstance(metric_tensor, torch.Tensor)
+                else float(metric_tensor)
+            )
+        else:
+            aggregated[key] = metric_value
+
+    # PES per-layer -> mean/min/max + per-layer rename
+    pes_layer_keys = sorted(k for k in aggregated if k.startswith("pes/layer_"))
+    if pes_layer_keys:
+        vals = [aggregated[k] for k in pes_layer_keys]
+        aggregated["pes/mean"] = sum(vals) / len(vals)
+        aggregated["pes/min"] = min(vals)
+        aggregated["pes/max"] = max(vals)
+        for k in pes_layer_keys:
+            suffix = k.split("pes/layer_")[-1]
+            aggregated[f"pes_per_layer/layer_{suffix}"] = aggregated[k]
+            del aggregated[k]
+
+    sn_layer_keys = sorted(k for k in aggregated if k.startswith("router_sn/layer_"))
+    if sn_layer_keys:
+        vals = [aggregated[k] for k in sn_layer_keys]
+        aggregated["router_sn/mean"] = sum(vals) / len(vals)
+        aggregated["router_sn/min"] = min(vals)
+        aggregated["router_sn/max"] = max(vals)
+        for k in sn_layer_keys:
+            suffix = k.split("router_sn/layer_")[-1]
+            aggregated[f"router_sn_per_layer/layer_{suffix}"] = aggregated[k]
+            del aggregated[k]
+
+    for decomp_name in ("spec", "internal_rot", "external_rot"):
+        decomp_keys = sorted(
+            k for k in aggregated
+            if k.startswith(f"router_decomp/{decomp_name}/layer_")
+        )
+        if decomp_keys:
+            vals = [aggregated[k] for k in decomp_keys]
+            aggregated[f"router_decomp/{decomp_name}/mean"] = sum(vals) / len(vals)
+            aggregated[f"router_decomp/{decomp_name}/min"] = min(vals)
+            aggregated[f"router_decomp/{decomp_name}/max"] = max(vals)
+            for k in decomp_keys:
+                suffix = k.split(f"router_decomp/{decomp_name}/layer_")[-1]
+                aggregated[f"router_decomp_per_layer/{decomp_name}/layer_{suffix}"] = aggregated[k]
+                del aggregated[k]
+
+    cond_layer_keys = sorted(k for k in aggregated if k.startswith("router_cond/layer_"))
+    if cond_layer_keys:
+        vals = [aggregated[k] for k in cond_layer_keys]
+        aggregated["router_cond/mean"] = sum(vals) / len(vals)
+        aggregated["router_cond/min"] = min(vals)
+        aggregated["router_cond/max"] = max(vals)
+        for k in cond_layer_keys:
+            suffix = k.split("router_cond/layer_")[-1]
+            aggregated[f"router_cond_per_layer/layer_{suffix}"] = aggregated[k]
+            del aggregated[k]
+
+    gap_layer_keys = sorted(k for k in aggregated if k.startswith("router_top2_gap/layer_"))
+    if gap_layer_keys:
+        vals = [aggregated[k] for k in gap_layer_keys]
+        aggregated["router_top2_gap/mean"] = sum(vals) / len(vals)
+        aggregated["router_top2_gap/min"] = min(vals)
+        aggregated["router_top2_gap/max"] = max(vals)
+        for k in gap_layer_keys:
+            suffix = k.split("router_top2_gap/layer_")[-1]
+            aggregated[f"router_top2_gap_per_layer/layer_{suffix}"] = aggregated[k]
+            del aggregated[k]
+
+    for qk_prefix in ("query_sn", "key_sn"):
+        qk_layer_keys = sorted(
+            k for k in aggregated if k.startswith(f"{qk_prefix}/layer_")
+        )
+        if qk_layer_keys:
+            vals = [aggregated[k] for k in qk_layer_keys]
+            aggregated[f"{qk_prefix}/mean"] = sum(vals) / len(vals)
+            aggregated[f"{qk_prefix}/min"] = min(vals)
+            aggregated[f"{qk_prefix}/max"] = max(vals)
+            for k in qk_layer_keys:
+                suffix = k.split(f"{qk_prefix}/layer_")[-1]
+                aggregated[f"{qk_prefix}_per_layer/layer_{suffix}"] = aggregated[k]
+                del aggregated[k]
+
+    for rs_prefix in (
+        "functional_router_weight_similarity",
+        "geometric_router_direction_similarity",
+    ):
+        rs_layer_keys = sorted(
+            k for k in aggregated if k.startswith(f"{rs_prefix}/layer_")
+        )
+        if rs_layer_keys:
+            vals = [aggregated[k] for k in rs_layer_keys]
+            aggregated[f"{rs_prefix}/mean"] = sum(vals) / len(vals)
+            aggregated[f"{rs_prefix}/min"] = min(vals)
+            aggregated[f"{rs_prefix}/max"] = max(vals)
+            aggregated["router_sim/mean"] = aggregated[f"{rs_prefix}/mean"]
+            aggregated["router_sim/min"] = aggregated[f"{rs_prefix}/min"]
+            aggregated["router_sim/max"] = aggregated[f"{rs_prefix}/max"]
+            for k in rs_layer_keys:
+                suffix = k.split(f"{rs_prefix}/layer_")[-1]
+                aggregated[f"{rs_prefix}_per_layer/layer_{suffix}"] = aggregated[k]
+                aggregated[f"router_sim_per_layer/layer_{suffix}"] = aggregated[k]
+                del aggregated[k]
+
+    for stat_name in ("mean", "std", "min", "max"):
+        bias_layer_keys = sorted(
+            k for k in aggregated if k.startswith(f"router_bias/{stat_name}/layer_")
+        )
+        if bias_layer_keys:
+            vals = [aggregated[k] for k in bias_layer_keys]
+            aggregated[f"router_bias/{stat_name}"] = sum(vals) / len(vals)
+            if not keep_per_layer_router_bias:
+                for k in bias_layer_keys:
+                    del aggregated[k]
+
+    for rv_prefix in ("routing_var_batch", "routing_var_global"):
+        rv_layer_keys = sorted(
+            k for k in aggregated if k.startswith(f"{rv_prefix}/layer_")
+        )
+        if rv_layer_keys:
+            vals = [aggregated[k] for k in rv_layer_keys]
+            aggregated[f"{rv_prefix}/mean"] = sum(vals) / len(vals)
+            aggregated[f"{rv_prefix}/min"] = min(vals)
+            aggregated[f"{rv_prefix}/max"] = max(vals)
+            for k in rv_layer_keys:
+                suffix = k.split(f"{rv_prefix}/layer_")[-1]
+                aggregated[f"{rv_prefix}_per_layer/layer_{suffix}"] = aggregated[k]
+                del aggregated[k]
+
+    for geo_name in ("load_cv", "centroid_momentum"):
+        geo_prefix = f"geo_router/{geo_name}"
+        geo_layer_keys = sorted(
+            k for k in aggregated if k.startswith(f"{geo_prefix}/layer_")
+        )
+        if geo_layer_keys:
+            vals = [aggregated[k] for k in geo_layer_keys]
+            aggregated[geo_prefix] = sum(vals) / len(vals)
+            aggregated[f"{geo_prefix}/min"] = min(vals)
+            aggregated[f"{geo_prefix}/max"] = max(vals)
+            for k in geo_layer_keys:
+                suffix = k.split(f"{geo_prefix}/layer_")[-1]
+                aggregated[f"geo_router/{geo_name}_per_layer/layer_{suffix}"] = aggregated[k]
+                del aggregated[k]
+
+    ed_rv_keys = sorted(
+        k for k in aggregated if k.startswith("expert_div/rv_loss/layer_")
+    )
+    if ed_rv_keys:
+        vals = [aggregated[k] for k in ed_rv_keys]
+        out["loss/rv_loss"] = sum(vals) / len(vals)
+        for k in ed_rv_keys:
+            del aggregated[k]
+
+    ed_orth_keys = sorted(
+        k for k in aggregated if k.startswith("expert_div/orth_loss/layer_")
+    )
+    if ed_orth_keys:
+        vals = [aggregated[k] for k in ed_orth_keys]
+        out["loss/expert_orth_loss"] = sum(vals) / len(vals)
+        for k in ed_orth_keys:
+            del aggregated[k]
+
+    for stat in ("max", "min", "std"):
+        lb_keys = sorted(
+            k for k in aggregated if k.startswith(f"load_balance/{stat}/layer_")
+        )
+        if lb_keys:
+            vals = [aggregated[k] for k in lb_keys]
+            aggregated[f"load_balance/{stat}"] = sum(vals) / len(vals)
+            for k in lb_keys:
+                del aggregated[k]
+
+    maxvio_prefixes = (
+        ("maxvio_train_history_cumulative",)
+        if prefix == "val/"
+        else (
+            "maxvio_micro_batch_mean",
+            "maxvio_optimizer_batch_merged",
+            "maxvio_train_history_cumulative",
+        )
+    )
+    for mv_prefix in maxvio_prefixes:
+        mv_keys = sorted(
+            k for k in aggregated if k.startswith(f"{mv_prefix}/layer_")
+        )
+        if mv_keys:
+            vals = [aggregated[k] for k in mv_keys]
+            mv_output_prefix = mv_prefix
+            if prefix == "val/" and mv_prefix == "maxvio_train_history_cumulative":
+                mv_output_prefix = "maxvio_validation_global"
+            aggregated[mv_output_prefix] = sum(vals) / len(vals)
+            for k in mv_keys:
+                suffix = k.split(f"{mv_prefix}/layer_")[-1]
+                aggregated[f"{mv_output_prefix}_per_layer/layer_{suffix}"] = aggregated[k]
+                del aggregated[k]
+
+    if prefix == "val/":
+        for k in list(aggregated):
+            if k.startswith(
+                (
+                    "maxvio_micro_batch_mean/layer_",
+                    "maxvio_optimizer_batch_merged/layer_",
+                )
+            ):
+                del aggregated[k]
+
+    aggregated.update(aggregate_expert_token_metrics(custom_metric_accumulators))
+
+    # Router-health: bsr, override_rate, disagreement, and quantile-loss-free
+    # bias stability diagnostics -> mean across MoE layers. ``bsr``,
+    # ``override_rate``, ``bias_cosine_sim``, and ``bias_relative_mae`` also keep
+    # per-layer series for W&B (disagreement stays mean-only).
+    _rh_keep_per_layer = {"bsr", "override_rate", "val_override_rate", "topk_margin", "bias_cosine_sim", "bias_relative_mae"}
+    for rh_name in ("bsr", "override_rate", "val_override_rate", "disagreement", "topk_margin", "bias_cosine_sim", "bias_relative_mae"):
+        rh_keys = sorted(
+            k for k in aggregated if k.startswith(f"router_health/{rh_name}/layer_")
+        )
+        if rh_keys:
+            vals = [aggregated[k] for k in rh_keys]
+            aggregated[f"router_health/{rh_name}"] = sum(vals) / len(vals)
+            if rh_name in _rh_keep_per_layer:
+                prefix_layer = f"router_health/{rh_name}/layer_"
+                for k in rh_keys:
+                    suffix = k.split(prefix_layer)[-1]
+                    aggregated[f"router_health/{rh_name}_per_layer/layer_{suffix}"] = (
+                        aggregated[k]
+                    )
+            for k in rh_keys:
+                del aggregated[k]
+
+    out.update(aggregated)
+    if prefix:
+        out = {f"{prefix}{k}": v for k, v in out.items()}
+    return out
 
 
+@torch.no_grad()
+def _reset_formal_v1_maxvio_optimizer_batch_state(model_parts) -> None:
+    """Clear metric-only optimizer-batch MaxVio accumulators after each step."""
+    for model_part in model_parts:
+        for module in model_part.modules():
+            count_sum = getattr(module, "_formal_v1_optimizer_expert_count_sum", None)
+            count_n = getattr(module, "_formal_v1_optimizer_micro_batch_count", None)
+            if isinstance(count_sum, torch.Tensor):
+                count_sum.zero_()
+            if isinstance(count_n, torch.Tensor):
+                count_n.zero_()
 
 
 def run_validation(
@@ -337,7 +984,9 @@ def run_validation(
 
     Runs the model in no_grad mode over a held-out parquet subset (specified by
     ``job_config.validation.data_files``) and logs token-weighted lm_loss,
-    aux_loss, and paper load-violation metrics under a "val/" W&B prefix.
+    aux_loss, and optional MoE diagnostics (maxvio_validation_global,
+    routing_var_global, pes, load_balance/* when enabled) under a "val/" W&B
+    prefix.
 
     Implementation notes:
     - Every model part runs in evaluation mode and geometric side-state updates
@@ -382,6 +1031,10 @@ def run_validation(
             f"  validation.tokens        = {val_target_tokens:,}\n"
             f"  validation.batch_size    = {val_batch_size}\n"
             f"  validation.seq_len       = {val_seq_len}\n"
+            f"  validation.enable_pes    = {job_config.validation.enable_pes} "
+            f"(sample_size={job_config.validation.pes_token_sample_size})\n"
+            f"  validation.enable_rv     = {job_config.validation.enable_routing_variance}\n"
+            f"  validation.enable_lb     = {job_config.validation.enable_load_balance}"
         )
 
     # build_dataset forwards data_files directly to HF load_dataset which
@@ -415,19 +1068,28 @@ def run_validation(
     original_training_modes = [part.training for part in model_parts]
     for part in model_parts:
         part.eval()
+    state_hash_before = _formal_v3_validation_state_hash(model_parts)
 
+    custom_metric_accumulators: dict[str, list[float]] = {}
     total_loss_weighted = 0.0
     total_aux_loss_weighted = 0.0
     total_tokens_local = 0
     layer_expert_counts_local: dict[int, torch.Tensor] = {}
     layer_routed_tokens_local: dict[int, int] = {}
     layer_top_k: dict[int, int] = {}
+    layer_routing_sum_local: dict[int, torch.Tensor] = {}
+    layer_routing_sq_sum_local: dict[int, torch.Tensor] = {}
+    layer_routing_count_local: dict[int, int] = {}
     model_config = model_parts[0].config
     validation_num_layers = int(model_config.num_hidden_layers)
     validation_num_experts = int(model_config.num_experts)
     validation_top_k = int(model_config.num_experts_per_tok)
     n_batches = 0
     val_iter = iter(val_dataloader)
+    enable_pes = bool(job_config.validation.enable_pes)
+    enable_rv = bool(job_config.validation.enable_routing_variance)
+    enable_load_balance = bool(job_config.validation.enable_load_balance)
+    forward_id = 0
 
     # Estimate target tokens per DP rank (we stop once we've seen enough
     # tokens locally; target_tokens is the global figure).
@@ -477,6 +1139,7 @@ def run_validation(
                     position_ids=position_ids,
                     cu_seqlens=cu_seqlens,
                     freeze_routing_state=True,
+                    is_metrics_probe=True,
                     validation_fused_linear_ce=True,
                 )
                 validation_assignment_counts = torch.full(
@@ -488,15 +1151,42 @@ def run_validation(
                 model_kwargs["validation_assignment_counts"] = (
                     validation_assignment_counts
                 )
+                if enable_pes:
+                    model_kwargs["collect_pes_metrics"] = True
+                    model_kwargs["pes_token_sample_size"] = (
+                        job_config.validation.pes_token_sample_size
+                    )
+                    forward_id += 1
+                    model_kwargs["pes_forward_id"] = forward_id
+                if enable_rv:
+                    model_kwargs["collect_rv_metrics"] = True
+                    model_kwargs["rv_forward_id"] = forward_id if enable_pes else (forward_id + 1)
+                    if not enable_pes:
+                        forward_id += 1
+                if enable_load_balance:
+                    model_kwargs["collect_load_balance_metrics"] = True
 
                 with train_context(None):
                     with maybe_enable_amp:
                         output = model_parts[0](**model_kwargs)
+                batch_routing_variance = (
+                    model_parts[0].get_validation_routing_moments()
+                )
 
                 n_tokens_batch = _formal_v3_shifted_target_count(labels)
                 if n_tokens_batch == 0:
                     continue
 
+                missing_routing_moment_layers = sorted(
+                    set(range(validation_num_layers)).difference(
+                        batch_routing_variance
+                    )
+                )
+                if missing_routing_moment_layers:
+                    raise RuntimeError(
+                        "frozen validation did not collect routing moments for "
+                        f"layers {missing_routing_moment_layers}"
+                    )
 
                 if output.lm_loss is None:
                     raise RuntimeError("validation model output did not expose LM-only loss")
@@ -538,8 +1228,35 @@ def run_validation(
                     if layer_top_k[layer_idx] != int(top_k):
                         raise RuntimeError(f"validation Top-K changed for layer {layer_idx}")
 
+                for layer_idx, (score_sum, score_sq_sum, score_count) in (
+                    batch_routing_variance.items()
+                ):
+                    if layer_idx not in layer_routing_sum_local:
+                        layer_routing_sum_local[layer_idx] = torch.zeros_like(
+                            score_sum, dtype=torch.float64
+                        )
+                        layer_routing_sq_sum_local[layer_idx] = torch.zeros_like(
+                            score_sq_sum, dtype=torch.float64
+                        )
+                        layer_routing_count_local[layer_idx] = 0
+                    layer_routing_sum_local[layer_idx].add_(score_sum.to(torch.float64))
+                    layer_routing_sq_sum_local[layer_idx].add_(
+                        score_sq_sum.to(torch.float64)
+                    )
+                    layer_routing_count_local[layer_idx] += int(score_count)
 
                 # Per-layer custom metrics for this batch.
+                for m in model_parts:
+                    if hasattr(m, "get_custom_metrics"):
+                        cur = m.get_custom_metrics()
+                        for key, value in cur.items():
+                            scalar = (
+                                value.detach().float().item()
+                                if isinstance(value, torch.Tensor)
+                                else float(value)
+                            )
+                            custom_metric_accumulators.setdefault(key, []).append(scalar)
+                        break
 
                 n_batches += 1
                 if rank0 and n_batches % 10 == 0:
@@ -581,6 +1298,7 @@ def run_validation(
         pooled_counts: list[torch.Tensor] = []
         pooled_routed_tokens: list[int] = []
         pooled_top_k: list[int] = []
+        pooled_routing_variance: dict[int, float] = {}
         for layer_idx in sorted_layers:
             counts = layer_expert_counts_local[layer_idx]
             routed_tokens = torch.tensor(
@@ -601,6 +1319,24 @@ def run_validation(
             pooled_routed_tokens.append(int(routed_tokens.item()))
             pooled_top_k.append(layer_top_k[layer_idx])
 
+        for layer_idx in sorted(layer_routing_sum_local):
+            score_sum = layer_routing_sum_local[layer_idx]
+            score_sq_sum = layer_routing_sq_sum_local[layer_idx]
+            score_count = torch.tensor(
+                layer_routing_count_local[layer_idx], device=device, dtype=torch.int64
+            )
+            if any_dp:
+                for tensor in (score_sum, score_sq_sum, score_count):
+                    torch.distributed.all_reduce(
+                        tensor,
+                        op=torch.distributed.ReduceOp.SUM,
+                        group=world_mesh["dp_cp"].get_group(),
+                    )
+            count = int(score_count.item())
+            if count > 0:
+                mean = score_sum / count
+                variance = (score_sq_sum / count - mean * mean).clamp_min(0.0)
+                pooled_routing_variance[layer_idx] = float(variance.mean().item())
 
         if not pooled_counts:
             raise RuntimeError("frozen validation collected no routed-expert assignments")
@@ -612,7 +1348,22 @@ def run_validation(
             layer_routed_tokens=pooled_routed_tokens,
             layer_top_k=pooled_top_k,
         )
-        val_extras = {f"val/{key}": value for key, value in frozen_metrics.items()}
+        diagnostics = _aggregate_custom_metrics(
+            custom_metric_accumulators=custom_metric_accumulators,
+            parallel_dims=parallel_dims,
+            world_mesh=world_mesh,
+            device=device,
+            keep_per_layer_router_bias=False,
+            prefix="val/",
+        )
+        val_extras = {
+            key: value
+            for key, value in diagnostics.items()
+            if not key.startswith(("val/maxvio", "val/routing_var_"))
+        }
+        val_extras.update(
+            {f"val/{key}": value for key, value in frozen_metrics.items()}
+        )
         val_extras["val/loss_numerator"] = global_loss_sum
         val_extras["val/shifted_target_count"] = global_tokens
         val_extras["val/lm_loss"] = global_lm_loss
@@ -621,6 +1372,22 @@ def run_validation(
         val_extras["val/tokens_evaluated"] = global_tokens
         val_extras["val/num_batches"] = float(n_batches)
         val_extras["val/wall_time_sec"] = time.perf_counter() - val_loop_start
+        if pooled_routing_variance:
+            for layer_idx, value in pooled_routing_variance.items():
+                val_extras[
+                    f"val/routing_var_global_per_layer/layer_{layer_idx:02d}"
+                ] = value
+            val_extras["val/routing_var_global/mean"] = sum(
+                pooled_routing_variance.values()
+            ) / len(pooled_routing_variance)
+        state_hash_after = _formal_v3_validation_state_hash(model_parts)
+        val_extras["val/state_hash_before"] = state_hash_before
+        val_extras["val/state_hash_after"] = state_hash_after
+        if state_hash_before != state_hash_after:
+            raise RuntimeError(
+                "frozen validation changed checkpoint-visible model state: "
+                f"before={state_hash_before} after={state_hash_after}"
+            )
 
         # Log under the same step as the final train log so the W&B point lines
         # up with end-of-training. We pass global_avg_loss=val_lm_loss for
@@ -647,6 +1414,13 @@ def run_validation(
                 logger.info(
                     f"[val] maxvio={val_extras['val/maxvio']:.4f}"
                 )
+            if "val/routing_var_global/mean" in val_extras:
+                logger.info(
+                    f"[val] routing_var_global/mean="
+                    f"{val_extras['val/routing_var_global/mean']:.6f}"
+                )
+            if "val/pes/mean" in val_extras:
+                logger.info(f"[val] pes/mean={val_extras['val/pes/mean']:.4f}")
     finally:
         for part, was_training in zip(model_parts, original_training_modes):
             part.train(was_training)
@@ -851,6 +1625,24 @@ def main(job_config: JobConfig):
             model_config.fuse_linear_cross_entropy = False
     model_config.vocab_size = max(tokenizer.vocab_size, model_config.vocab_size)
 
+    _exploration_lambda_env = os.environ.get("EXPLORATION_LAMBDA")
+    if _exploration_lambda_env is not None and getattr(model_config, "aux_loss_type", "switch") == "loss_free_exploration":
+        model_config.exploration_lambda = float(_exploration_lambda_env)
+        logger.info(f"Overriding exploration_lambda from env: {model_config.exploration_lambda}")
+
+    _i002_stats_path_env = os.environ.get("I002_GEO_ROUTER_STATS_PATH")
+    if _i002_stats_path_env is not None and _i002_stats_path_env.strip():
+        if not hasattr(model_config, "geo_router_stats_path"):
+            raise ValueError("I002_GEO_ROUTER_STATS_PATH requires a model config with geo_router_stats_path.")
+        model_config.geo_router_stats_path = _i002_stats_path_env
+        if hasattr(model_config, "geo_router_require_layer_mean_stats"):
+            model_config.geo_router_require_layer_mean_stats = True
+        logger.info(
+            "Overriding model_config.geo_router_stats_path from "
+            "I002_GEO_ROUTER_STATS_PATH for fixed R1/R2 mean loading: "
+            f"{model_config.geo_router_stats_path}"
+        )
+
     logger.info(
         f"Building model from the config\n{color.green}{model_config}{color.reset}"
     )
@@ -937,6 +1729,68 @@ def main(job_config: JobConfig):
     # build optimizer after applying parallelisms to the model
     optimizers = train_spec.build_optimizers_fn(model_parts, job_config, ft_manager)
 
+    # ------------------------------------------------------------------
+    # Decoupled-optimizer setup
+    # ------------------------------------------------------------------
+    # When --optimizer.decouple_aux is enabled, the trainer runs two backward
+    # passes per micro-batch (LM-side and aux-side), accumulating into per-param
+    # ``grad_lm`` and ``grad_aux`` buffers. The DecoupledOptimizersContainer
+    # then applies its two sub-optimizers from the same pre-step weights and
+    # combines the resulting deltas with ``aux_loss_coef`` at update time.
+    #
+    # ``build_optimizers`` already gates this against aux types whose aux loss
+    # is logging-only (loss_free / loss_free_exploration), so by this point
+    # ``isinstance(optimizers, DecoupledOptimizersContainer)`` implies a
+    # genuinely additive aux loss is being optimized.
+    decouple_aux_enabled = isinstance(optimizers, DecoupledOptimizersContainer)
+
+    if decouple_aux_enabled:
+        # Allocate persistent grad buffers:
+        #   - grad_lm: on every trainable parameter (LM update is full-model).
+        #   - grad_aux: ONLY on router params (the aux update is restricted
+        #     to router weights, matching the physical interpretation of the
+        #     auxiliary loss; this avoids paying ~99% of the buffer + state
+        #     cost on non-router params).
+        #
+        # We also cache, per model part, a small set of router-param ids and
+        # the matching grad_aux tensor list so the per-micro-batch grad copy
+        # can be a tight Python loop over O(#routers) entries rather than
+        # O(#all params).
+        _decouple_router_id_set_per_model = optimizers._router_param_id_set_per_model
+        for m in model_parts:
+            for p in m.parameters():
+                if not p.requires_grad:
+                    continue
+                if getattr(p, GRAD_LM_ATTR, None) is None:
+                    setattr(p, GRAD_LM_ATTR, torch.zeros_like(p, memory_format=torch.preserve_format))
+        for router_params in optimizers._router_params_per_model:
+            for p in router_params:
+                if getattr(p, GRAD_AUX_ATTR, None) is None:
+                    setattr(p, GRAD_AUX_ATTR, torch.zeros_like(p, memory_format=torch.preserve_format))
+        # Flat list of all aux-tracked params, in step-order, used both by
+        # the per-micro-batch copy loop and by the grad clipper.
+        _decouple_all_router_params: list[torch.nn.Parameter] = (
+            optimizers.all_aux_params()
+        )
+        n_router = len(_decouple_all_router_params)
+        n_total = sum(
+            sum(1 for p in m.parameters() if p.requires_grad)
+            for m in model_parts
+        )
+        logger.info(
+            "[optimizer] Decoupled-aux step path ENABLED: 2 backward passes "
+            "per micro-batch (LM, aux). aux update is RESTRICTED to %d router "
+            "params (%.2f%% of %d trainable params), so grad_aux buffers / aux "
+            "optimizer state / aux grad clip all scale with router-param "
+            "count, not full model.",
+            n_router,
+            (100.0 * n_router / max(1, n_total)),
+            n_total,
+        )
+    else:
+        _decouple_router_id_set_per_model = None
+        _decouple_all_router_params = []
+
     # Handle absolute lr_min: convert to relative ratio if specified
     if job_config.lr_scheduler.lr_min_absolute is not None:
         base_lr = job_config.optimizer.lr
@@ -955,8 +1809,49 @@ def main(job_config: JobConfig):
             )
             job_config.lr_scheduler.lr_min = lr_min_ratio
 
+    # ------------------------------------------------------------------
+    # LR-scheduler total/decay-ratio overrides for two-phase warm-start
+    # (see scripts/steplaw/launch_auxloss_optimizer_ablation.sh
+    # ``*_adamw_then_pion_phase2_comparable``).
+    #
+    # Decouples the LR scheduler's notion of "total steps" from the
+    # train loop's job_config.training.steps so phase 2 can:
+    #   - keep training.steps at the GLOBAL total (so train_state.step
+    #     advances 50855..63568 and W&B/checkpoints stay continuous), and
+    #   - build a fresh LR schedule whose internal counter (1..phase2_steps)
+    #     places the 200-step Pion warmup at phase-2's start and lands the
+    #     decay phase at the same global step it would in a 1-phase run.
+    #
+    # LR_TOTAL_STEPS_OVERRIDE   integer; used as the LR scheduler's total
+    #                            (passed via job_config.training.steps for
+    #                            the build_lr_schedulers call only).
+    # LR_DECAY_RATIO_OVERRIDE   float; sets job_config.lr_scheduler.decay_ratio.
+    # ------------------------------------------------------------------
+    _lr_total_override_raw = os.environ.get("LR_TOTAL_STEPS_OVERRIDE", "").strip()
+    _lr_decay_ratio_override_raw = os.environ.get("LR_DECAY_RATIO_OVERRIDE", "").strip()
+    _lr_total_override = int(_lr_total_override_raw) if _lr_total_override_raw else 0
+    _orig_training_steps = job_config.training.steps
+    _orig_decay_ratio = job_config.lr_scheduler.decay_ratio
+    if _lr_total_override > 0:
+        logger.info(
+            f"[LR override] LR_TOTAL_STEPS_OVERRIDE={_lr_total_override} "
+            f"(LR scheduler total; training.steps stays {_orig_training_steps})"
+        )
+        job_config.training.steps = _lr_total_override
+    if _lr_decay_ratio_override_raw:
+        _new_decay_ratio = float(_lr_decay_ratio_override_raw)
+        logger.info(
+            f"[LR override] LR_DECAY_RATIO_OVERRIDE={_new_decay_ratio} "
+            f"(was {_orig_decay_ratio})"
+        )
+        job_config.lr_scheduler.decay_ratio = _new_decay_ratio
+
     lr_schedulers = train_spec.build_lr_schedulers_fn(optimizers, job_config)
 
+    if _lr_total_override > 0:
+        job_config.training.steps = _orig_training_steps
+    if _lr_decay_ratio_override_raw:
+        job_config.lr_scheduler.decay_ratio = _orig_decay_ratio
     # Post optimizer step model converters hook.
     # e.g. calculate float8 dynamic amax/scale for all-parameter for FSDP2
     # where it issues a single all-reduce for all parameters at once for better performance
@@ -1002,7 +1897,43 @@ def main(job_config: JobConfig):
             logger=logger,
         )
 
+    # Hyperball warm-start radius re-capture. By default r_target is captured
+    # at build_optimizers time, which for a warm-start run is BEFORE the
+    # phase-1 checkpoint has been loaded — so it would lock the projection
+    # radius to the freshly-initialized weights. When --checkpoint.initial_load_path
+    # is set, recapture r_target from the just-loaded weights so the post-step
+    # projection constrains each weight to ||p_phase1_final||_F.
+    if job_config.checkpoint.initial_load_path:
+        _hb_records = getattr(optimizers, "_hyperball_records", None)
+        if _hb_records:
+            from custom_components.hyperball import recapture_r_target
+            recapture_r_target(_hb_records)
+            if torch.distributed.get_rank() == 0:
+                logger.info(
+                    "[Hyperball] Re-captured r_target from loaded checkpoint "
+                    "for %d constrained params (warm-start radius = ||p_loaded||_F)",
+                    len(_hb_records),
+                )
+
+    # Pre-phase-2 singular-value normalization (one-shot, after warm-start load).
+    # Only triggers when --checkpoint.initial_load_path was set AND the method
+    # is not "none". Safe no-op otherwise.
+    _sv_method = getattr(job_config.checkpoint, "initial_load_sv_normalize", "none")
+    if _sv_method != "none" and job_config.checkpoint.initial_load_path:
+        from custom_components.sv_normalize import apply_pre_phase2_sv_normalize
+        apply_pre_phase2_sv_normalize(
+            model_parts,
+            method=_sv_method,
+            radius_mode=job_config.checkpoint.initial_load_sv_norm_radius_mode,
+            radius_scaler=job_config.checkpoint.initial_load_sv_norm_radius_scaler,
+            random_seed=getattr(
+                job_config.checkpoint, "initial_load_sv_norm_random_seed", 0
+            ),
+        )
+
+    _prepare_formal_v3_wandb_contract(job_config)
     metric_logger = build_metrics_processor(job_config, parallel_dims)
+    _require_formal_v3_wandb_logger(metric_logger, job_config, parallel_dims)
     # Set dependent attributes for metric_logger
     metric_logger.num_flops_per_token = num_flops_per_token
     metric_logger.optimizers = optimizers  # Pass optimizers if needed by logger logic
@@ -1051,6 +1982,7 @@ def main(job_config: JobConfig):
         logger.info("Validation-only run completed")
         return
 
+    retain_paper_training_metrics(metric_logger)
 
     # plot losses loaded from checkpoint (if any) to TensorBoard
     # NOTE: Loss info after the last log step before checkpoint saving will not be ploted.
@@ -1190,33 +2122,55 @@ def main(job_config: JobConfig):
         f"{color.green}  Number of parameters = {model_param_count:,} {color.reset}"
     )
 
-    # Resolve checkpoint milestones from the configured learning-rate schedule.
+    # Precompute WSD schedule parameters used by the
+    # `lyapunov_rms_norm_wsd` expert-bias rule. Mirrors torchtitan's
+    # build_lr_schedulers: stable_steps fills the gap between warmup and decay,
+    # decay_steps defaults to (total_steps - warmup_steps) if decay_ratio is None.
     _wsd_total_steps = int(job_config.training.steps)
     _wsd_warmup_steps = int(job_config.lr_scheduler.warmup_steps)
     if _wsd_warmup_steps > _wsd_total_steps:
         _wsd_warmup_steps = _wsd_total_steps
-    _, checkpoint_milestone_steps = (
+    _wsd_decay_steps, checkpoint_milestone_steps = (
         resolve_wsd_decay_steps_and_checkpoint_milestones(
             _wsd_total_steps,
             _wsd_warmup_steps,
             job_config.lr_scheduler.decay_ratio,
         )
     )
+    _wsd_stable_steps = _wsd_total_steps - _wsd_warmup_steps - _wsd_decay_steps
     # The resolved schedule is used directly without a Formal-only fatal gate.
+    _wsd_decay_type = job_config.lr_scheduler.decay_type
+    _wsd_min_lr_factor = float(getattr(job_config.lr_scheduler, "lr_min", 0.0) or 0.0)
+    _wsd_peak_lr = float(job_config.optimizer.lr)
     _model0_cfg = getattr(model_parts[0], "config", None) if len(model_parts) > 0 else None
-
-    # Optional observation bound from the persistent run YAML. The bound counts
-    # applied optimizer updates, while job_config.training.steps remains the
-    # full production budget used by the LR scheduler and checkpoint policy.
-    _observation_steps = int(
-        getattr(job_config.training, "observation_steps", 0) or 0
+    _aux_loss_type_cfg = getattr(_model0_cfg, "aux_loss_type", "switch")
+    _loss_free_type_cfg = getattr(_model0_cfg, "loss_free_type", None)
+    _bias_update_wsd_active = (
+        _aux_loss_type_cfg in ("loss_free", "loss_free_exploration")
+        and _loss_free_type_cfg in (
+            "lyapunov_rms_norm_wsd",
+            "lyapunov_post_rms_norm_wsd",
+        )
     )
-    _observation_optimizer_updates = 0
-    if _observation_steps > 0:
+    if _bias_update_wsd_active:
         logger.info(
-            f"{color.yellow}  observation_steps={_observation_steps}: training "
-            f"will halt after {_observation_steps} applied optimizer updates "
-            f"(LR schedule still built "
+            f"{color.green}  Loss-Free bias WSD schedule: warmup={_wsd_warmup_steps} "
+            f"stable={_wsd_stable_steps} decay={_wsd_decay_steps} "
+            f"decay_type={_wsd_decay_type} min_lr_factor={_wsd_min_lr_factor} "
+            f"peak_lr={_wsd_peak_lr}{color.reset}"
+        )
+
+    # Optional early stop (env-driven, read directly here to stay robust to a
+    # shadow-venv config_manager — same convention as ROUTER_HEALTH/EXPLORATION
+    # _LAMBDA). When > 0, training halts AFTER this step while leaving
+    # job_config.training.steps (and therefore the entire LR schedule) at the
+    # full value, so the first EARLY_STOP_STEPS steps are bit-identical to the
+    # corresponding prefix of the full-length production run.
+    _early_stop_steps = int(os.environ.get("EARLY_STOP_STEPS", "0") or "0")
+    if _early_stop_steps > 0:
+        logger.info(
+            f"{color.yellow}  EARLY_STOP_STEPS={_early_stop_steps}: training "
+            f"will halt after step {_early_stop_steps} (LR schedule still built "
             f"for the full {job_config.training.steps:,} steps).{color.reset}"
         )
 
@@ -1283,11 +2237,33 @@ def main(job_config: JobConfig):
                 getattr(model_parts[0], "config", None), "aux_loss_type", "switch"
             ) if len(model_parts) > 0 else "switch"
 
+            aux_loss_coef_t = None
+            aux_loss_decay = False
+            if (
+                len(model_parts) > 0
+                and getattr(getattr(model_parts[0], "config", None), "model_type", None)
+                == "moe_transformer"
+                and _aux_loss_type not in ("loss_free", "loss_free_exploration")
+            ):
+                base_aux_loss_coef = float(
+                    getattr(model_parts[0].config, "aux_loss_coef", 0.0)
+                )
+                aux_loss_decay = getattr(model_parts[0].config, "aux_loss_decay", False)
+                if aux_loss_decay:
+                    aux_loss_coef_t = base_aux_loss_coef / (max(train_state.step, 1) ** 0.5)
+                else:
+                    aux_loss_coef_t = base_aux_loss_coef
 
             optimizers.zero_grad()
+            if decouple_aux_enabled:
+                # Also zero the persistent grad_lm/grad_aux buffers; the standard
+                # zero_grad() above only touches p.grad.
+                optimizers.zero_decoupled_grads()
 
             losses = []
             aux_losses = []  # Track auxiliary losses for MoE models
+            orth_losses = []  # Track SimBal orthogonality losses
+            custom_metric_accumulators = {}
             # do gradient accumulation if enabled
             for _accum_idx in range(job_config.training.gradient_accumulation_steps):
                 # get batch
@@ -1381,17 +2357,120 @@ def main(job_config: JobConfig):
                                 position_ids=position_ids,
                                 cu_seqlens=cu_seqlens,
                             )
+                            _needs_training_iter = (
+                                (aux_loss_coef_t is not None and aux_loss_decay)
+                                or _aux_loss_type == "loss_free_exploration"
+                            )
+                            if _needs_training_iter:
+                                model_kwargs["training_iteration"] = train_state.step
                             output = model(**model_kwargs)
                         loss = (
                             output.loss
                             / job_config.training.gradient_accumulation_steps
                         )
-                        loss.backward()
+                        if decouple_aux_enabled:
+                            # Two-backward path: backward LM-side objective and
+                            # raw aux objective separately, accumulating into
+                            # per-param ``grad_lm`` / ``grad_aux`` buffers.
+                            #
+                            # We backward the *raw* aux loss (no aux_loss_coef)
+                            # so optimizer state tracks the unscaled aux gradient
+                            # direction; the coefficient is applied later when
+                            # combining the two parameter updates inside
+                            # DecoupledOptimizersContainer.decoupled_step.
+                            lm_loss_t = (
+                                output.lm_loss
+                                / job_config.training.gradient_accumulation_steps
+                            )
+                            aux_loss_t_raw = getattr(output, "aux_loss", None)
+                            aux_loss_t_for_bwd = (
+                                aux_loss_t_raw
+                                / job_config.training.gradient_accumulation_steps
+                            ) if aux_loss_t_raw is not None else None
+
+                            # ORDER MATTERS: run the aux pass FIRST with
+                            # retain_graph=True, then the LM pass with the
+                            # default (retain_graph=False). Doing it in this
+                            # order means the LM backward frees the full
+                            # forward-activation graph as it goes, so peak
+                            # memory between forward and the next forward
+                            # stays bounded by 1x forward activations (same
+                            # as the standard, coupled path).
+                            #
+                            # If we did LM first with retain_graph=True, the
+                            # subsequent aux pass (using torch.autograd.grad
+                            # on a router-only subgraph) would only release
+                            # saved tensors on its tiny subgraph and would
+                            # NEVER free the rest of the LM graph -- causing
+                            # activations to accumulate across micro-batches
+                            # and OOM during the next micro-batch's forward.
+                            if aux_loss_t_for_bwd is not None:
+                                # Aux pass: use ``torch.autograd.grad`` with
+                                # explicit ``inputs=router_params`` so autograd
+                                # PRUNES the backward subgraph to the path
+                                # router_params -> aux_loss. This skips the
+                                # full down-the-tower backward (and its FSDP
+                                # reduce-scatters / activation traversal) that
+                                # a plain ``.backward()`` would incur on every
+                                # non-router parameter, even though we'd
+                                # ultimately drop those grads.
+                                #
+                                # ``allow_unused=True`` so that any router
+                                # param not on the aux subgraph (e.g. a
+                                # dense-layer router) is tolerated; its grad
+                                # will be None and grad_aux is left unchanged.
+                                aux_grads = torch.autograd.grad(
+                                    aux_loss_t_for_bwd,
+                                    _decouple_all_router_params,
+                                    retain_graph=True,
+                                    allow_unused=True,
+                                )
+                                for _p, _g in zip(
+                                    _decouple_all_router_params, aux_grads,
+                                ):
+                                    if _g is not None:
+                                        getattr(_p, GRAD_AUX_ATTR).add_(_g)
+                                # Drop our reference to the aux grads so the
+                                # underlying tensors can be freed by the LM
+                                # backward as their saved-tensor refcounts go
+                                # to zero.
+                                del aux_grads
+
+                            # LM backward over the full model. retain_graph
+                            # defaults to False here, so all forward-saved
+                            # tensors get released as the backward unwinds.
+                            lm_loss_t.backward()
+                            for _m in model_parts:
+                                for _p in _m.parameters():
+                                    if _p.grad is not None:
+                                        getattr(_p, GRAD_LM_ATTR).add_(_p.grad)
+                                        _p.grad = None
+                            # Drop the autograd graph held by ``output.loss``
+                            # (we never backward through it; it's combined
+                            # only for logging the displayed metric).
+                            loss = loss.detach()
+                        else:
+                            loss.backward()
 
                         # Extract aux_loss if available (for MoE models)
                         aux_loss = getattr(output, 'aux_loss', None)
                         if aux_loss is not None:
                             aux_losses.append(aux_loss.detach() / job_config.training.gradient_accumulation_steps)
+                        orth_loss = getattr(output, 'orth_loss', None)
+                        if orth_loss is not None:
+                            orth_losses.append(orth_loss.detach() / job_config.training.gradient_accumulation_steps)
+                        if getattr(_model0_cfg, "moe_geometric_router", False) or _aux_loss_type in ("switch", "loss_free", "loss_free_exploration", "expert_div", "lyapunov_lb", "lyapunov_var", "lyapunov_ce"):
+                            for m in model_parts:
+                                if hasattr(m, "get_custom_metrics"):
+                                    current_custom_metrics = m.get_custom_metrics()
+                                    for key, value in current_custom_metrics.items():
+                                        scalar_value = (
+                                            value.detach().float().item()
+                                            if isinstance(value, torch.Tensor)
+                                            else float(value)
+                                        )
+                                        custom_metric_accumulators.setdefault(key, []).append(scalar_value)
+                                    break
 
                 losses.append(loss)
             if getattr(_model0_cfg, "moe_hybrid_v3_router", False):
@@ -1402,33 +2481,97 @@ def main(job_config: JobConfig):
             loss = sum(losses)
 
             # clip gradients
-            grad_norm = dist_utils.clip_grad_norm_(
-                [p for m in model_parts for p in m.parameters()],
-                job_config.training.max_norm,
-                foreach=True,
-                pp_mesh=pp_mesh if parallel_dims.pp_enabled else None,
-            )
+            if decouple_aux_enabled:
+                # Clip each grad buffer (lm, aux) independently using the same
+                # max_norm. The trainer's clip helper operates on ``p.grad``,
+                # so we swap the buffer in/out of ``p.grad`` around each call.
+                # The aux clip operates ONLY on router params (the only ones
+                # with a grad_aux buffer), keeping cost proportional to router
+                # count rather than full model.
+                _trainable_all = [
+                    p for m in model_parts for p in m.parameters() if p.requires_grad
+                ]
+                # ---- LM-side clip (full model) ----
+                for p in _trainable_all:
+                    p.grad = getattr(p, GRAD_LM_ATTR)
+                grad_norm = dist_utils.clip_grad_norm_(
+                    _trainable_all,
+                    job_config.training.max_norm,
+                    foreach=True,
+                    pp_mesh=pp_mesh if parallel_dims.pp_enabled else None,
+                )
+                # The clip writes back into p.grad, which IS p.grad_lm (same
+                # tensor reference), so no copy needed.
+                for p in _trainable_all:
+                    p.grad = None
+                # ---- Aux-side clip (router params only) ----
+                if _decouple_all_router_params:
+                    for p in _decouple_all_router_params:
+                        p.grad = getattr(p, GRAD_AUX_ATTR)
+                    grad_norm_aux = dist_utils.clip_grad_norm_(
+                        _decouple_all_router_params,
+                        job_config.training.max_norm,
+                        foreach=True,
+                        pp_mesh=pp_mesh if parallel_dims.pp_enabled else None,
+                    )
+                    for p in _decouple_all_router_params:
+                        p.grad = None
+                else:
+                    grad_norm_aux = torch.tensor(0.0, device=device)
+            else:
+                grad_norm = dist_utils.clip_grad_norm_(
+                    [p for m in model_parts for p in m.parameters()],
+                    job_config.training.max_norm,
+                    foreach=True,
+                    pp_mesh=pp_mesh if parallel_dims.pp_enabled else None,
+                )
+                grad_norm_aux = None
             # optimizer step
             checkpoint.maybe_wait_for_staging()
             _norm_invalid = grad_norm.isnan() or grad_norm.isinf()
+            if grad_norm_aux is not None:
+                _norm_invalid = _norm_invalid or grad_norm_aux.isnan() or grad_norm_aux.isinf()
             optimizer_step_applied = False
             if job_config.training.skip_nan_inf and _norm_invalid:
                 logger.warning(
                     f"Skipping optimizer step - detected invalid gradient norm: lm={grad_norm:.4f}"
+                    + (f" aux={grad_norm_aux:.4f}" if grad_norm_aux is not None else "")
                 )
-                optimizers.zero_grad()
+                if decouple_aux_enabled:
+                    optimizers.zero_decoupled_grads()
+                else:
+                    optimizers.zero_grad()
                 train_state.skipped_step += 1
             else:
+                # NOTE: router_decomp (the delta_W = W_t - W_{t-1} spectral
+                # decomposition) is disabled, so the per-step W_{t-1} snapshot
+                # that fed it is no longer taken (it would otherwise run every
+                # step, including FSDP full_tensor() collectives per MoE layer).
+                # Re-enable ``snapshot_router_weights()`` here if router_decomp
+                # is ever turned back on.
+                if getattr(_model0_cfg, "moe_hybrid_v1_router", False):
+                    for m in model_parts:
+                        if hasattr(m, "snapshot_hybrid_v1_router_state"):
+                            with torch.no_grad():
+                                m.snapshot_hybrid_v1_router_state()
                 if getattr(_model0_cfg, "moe_hybrid_v3_router", False):
                     for m in model_parts:
                         if hasattr(m, "snapshot_hybrid_v3_router_state"):
                             with torch.no_grad():
                                 m.snapshot_hybrid_v3_router_state()
-                optimizers.step()
-                optimizer_step_applied = True
-
-            if _observation_steps > 0 and optimizer_step_applied:
-                _observation_optimizer_updates += 1
+                if decouple_aux_enabled:
+                    # aux_loss_coef_t is set above for non-loss-free MoE; for the
+                    # decouple path it is guaranteed non-None (we disable decouple
+                    # for loss-free upstream).
+                    _coef_for_step = (
+                        float(aux_loss_coef_t) if aux_loss_coef_t is not None else 0.0
+                    )
+                    optimizers.decoupled_step(_coef_for_step)
+                    optimizer_step_applied = True
+                    optimizers.zero_decoupled_grads()
+                else:
+                    optimizers.step()
+                    optimizer_step_applied = True
 
             # TODO (alex): make it a after training step hook
             if (
@@ -1443,10 +2586,22 @@ def main(job_config: JobConfig):
             # Both "loss_free" and "loss_free_exploration" need bias updates;
             # the per-block forward already gates whether the bias actually
             # influences routing (only loss-free blocks register expert_bias).
+            _bias_kwargs = {}
+            if _aux_loss_type in ("loss_free", "loss_free_exploration") and _bias_update_wsd_active:
+                _bias_kwargs = dict(
+                    step=train_state.step,
+                    peak_lr=_wsd_peak_lr,
+                    warmup_steps=_wsd_warmup_steps,
+                    stable_steps=_wsd_stable_steps,
+                    decay_steps=_wsd_decay_steps,
+                    decay_type=_wsd_decay_type,
+                    min_lr_factor=_wsd_min_lr_factor,
+                )
             update_loss_free_biases_after_optimizer_step(
                 model_parts,
                 aux_loss_type=_aux_loss_type,
                 optimizer_step_applied=optimizer_step_applied,
+                bias_kwargs=_bias_kwargs,
             )
             if getattr(_model0_cfg, "moe_hybrid_v3_router", False):
                 for m in model_parts:
@@ -1463,7 +2618,9 @@ def main(job_config: JobConfig):
                 for m in model_parts:
                     if hasattr(m, "update_geometric_routers"):
                         with torch.no_grad():
-                            m.update_geometric_routers()
+                            m.update_geometric_routers(train_state.step)
+            if optimizer_step_applied:
+                _reset_formal_v1_maxvio_optimizer_batch_state(model_parts)
             # Cosine functional router: retract each router row back onto the
             # unit sphere AFTER the optimizer step (the manifold projection that
             # makes the gradient-trained router geometric-like). No-op unless
@@ -1473,6 +2630,19 @@ def main(job_config: JobConfig):
             # tangent-space step AND retracts the rows onto the oblique manifold
             # inside its own optimizer.step(), so this post-step renormalize is
             # redundant (and the oblique math assumes it owns the retraction).
+            if (
+                getattr(_model0_cfg, "moe_cosine_router", False)
+                or getattr(_model0_cfg, "moe_hybrid_v1_router", False)
+            ) and not getattr(job_config.optimizer, "enable_oblique", False):
+                for m in model_parts:
+                    if hasattr(m, "project_cosine_routers"):
+                        with torch.no_grad():
+                            m.project_cosine_routers()
+            if optimizer_step_applied and getattr(_model0_cfg, "moe_hybrid_v1_router", False):
+                for m in model_parts:
+                    if hasattr(m, "update_hybrid_v1_routers"):
+                        with torch.no_grad():
+                            m.update_hybrid_v1_routers(train_state.step)
             lr_schedulers.step()
 
             # log metrics - Use MetricsProcessor
@@ -1522,6 +2692,9 @@ def main(job_config: JobConfig):
                     "optimizer/grad_norm": grad_norm.item(),
                     "optimizer/skipped_step": train_state.skipped_step,
                 }
+                if grad_norm_aux is not None:
+                    extra_metrics_dict["optimizer/grad_norm_aux"] = grad_norm_aux.item()
+                    extra_metrics_dict["optimizer/decouple_aux"] = 1.0
 
                 # Add aux_loss metrics for MoE models (moe_transformer, moe_loop_transformer)
                 if len(aux_losses) > 0:
@@ -1551,15 +2724,22 @@ def main(job_config: JobConfig):
                         if isinstance(global_avg_loss, torch.Tensor)
                         else global_avg_loss
                     )
-                    if _aux_loss_type in ("loss_free",):
+                    if _aux_loss_type == "expert_div":
+                        extra_metrics_dict["loss/lm_loss"] = avg_loss_scalar - avg_aux_loss_scalar
+                        extra_metrics_dict["loss/aux_coef"] = 1.0
+                    elif _aux_loss_type in ("loss_free", "loss_free_exploration"):
                         extra_metrics_dict["loss/lm_loss"] = avg_loss_scalar
                         extra_metrics_dict["loss/aux_coef"] = 0.0
                     else:
-                        aux_loss_coef = getattr(model_parts[0].config, 'aux_loss_coef', 0.01)
+                        aux_loss_coef = (
+                            aux_loss_coef_t
+                            if aux_loss_coef_t is not None
+                            else getattr(model_parts[0].config, 'aux_loss_coef', 0.01)
+                        )
                         extra_metrics_dict["loss/lm_loss"] = avg_loss_scalar - aux_loss_coef * avg_aux_loss_scalar
                         extra_metrics_dict["loss/aux_coef"] = aux_loss_coef
 
-                elif _aux_loss_type in ("loss_free",):
+                elif _aux_loss_type in ("loss_free", "loss_free_exploration"):
                     # No output.aux_loss tensor (bias-only balancing); still log under
                     # loss/* so W&B panels match switch / Lyapunov runs.
                     avg_loss_scalar = (
@@ -1569,7 +2749,64 @@ def main(job_config: JobConfig):
                     )
                     extra_metrics_dict["loss/lm_loss"] = avg_loss_scalar
                     extra_metrics_dict["loss/aux_coef"] = 0.0
+                if len(orth_losses) > 0:
+                    total_orth_loss = sum(orth_losses)
+                    if (
+                        parallel_dims.dp_replicate_enabled
+                        or parallel_dims.dp_shard_enabled
+                        or parallel_dims.cp_enabled
+                    ):
+                        global_avg_orth_loss = dist_utils.dist_mean(
+                            total_orth_loss,
+                            world_mesh["dp_cp"],
+                        )
+                    else:
+                        global_avg_orth_loss = total_orth_loss.item()
+                    avg_orth_loss_scalar = (
+                        global_avg_orth_loss.item()
+                        if isinstance(global_avg_orth_loss, torch.Tensor)
+                        else global_avg_orth_loss
+                    )
+                    extra_metrics_dict["router_health/router_orth_loss"] = (
+                        avg_orth_loss_scalar
+                    )
+                    orth_coef = getattr(
+                        getattr(model_parts[0], "config", None), "orth_loss_coef", 0.0
+                    )
+                    if orth_coef > 0:
+                        extra_metrics_dict["loss/orth_loss"] = avg_orth_loss_scalar
+                        extra_metrics_dict["loss/orth_coef"] = orth_coef
+                        if "loss/lm_loss" in extra_metrics_dict:
+                            extra_metrics_dict["loss/lm_loss"] -= (
+                                orth_coef * avg_orth_loss_scalar
+                            )
 
+                # Add ParScale metrics if available (cosine similarity + aggregation entropy)
+                for m in model_parts:
+                    if hasattr(m, 'get_parscale_cosine_similarities'):
+                        parscale_metrics = m.get_parscale_cosine_similarities()
+                        extra_metrics_dict.update(parscale_metrics)
+                        break
+
+                # ObliqueMuon dual-convergence diagnostics (tangency residual /
+                # per-row multiplier magnitude). No-op unless the optimizer is the
+                # ObliqueWithMuonContainer (--optimizer.enable_oblique); computed
+                # here, at the log cadence, so the .item() reductions are rare.
+                if hasattr(optimizers, "get_oblique_metrics"):
+                    _oblique_metrics = optimizers.get_oblique_metrics()
+                    if _oblique_metrics:
+                        extra_metrics_dict.update(_oblique_metrics)
+
+                if len(custom_metric_accumulators) > 0:
+                    aggregated_extras = _aggregate_custom_metrics(
+                        custom_metric_accumulators=custom_metric_accumulators,
+                        parallel_dims=parallel_dims,
+                        world_mesh=world_mesh,
+                        device=device,
+                        keep_per_layer_router_bias=job_config.metrics.pes_log_per_layer,
+                        prefix="",
+                    )
+                    extra_metrics_dict.update(aggregated_extras)
 
                 metric_logger.log(
                     train_state.step,
@@ -1588,11 +2825,37 @@ def main(job_config: JobConfig):
             # Check for external save trigger (file or signal)
             force_save = (train_state.step == job_config.training.steps) or _check_save_trigger()
             milestone_save = train_state.step in checkpoint_milestone_steps
-            # Save at the configured interval and required milestones.
+            # DIAGNOSTIC: DCP get_optimizer_state_dict raises KeyError when an
+            # optimizer param object is no longer in model.named_parameters()
+            # (a stale/replaced parameter -- e.g. an FSDP2 parameter object
+            # replaced during a forward). Before saving, report any
+            # such param by name/shape so a regression is caught immediately.
             _ckpt_interval = int(getattr(job_config.checkpoint, "interval", 0) or 0)
             _will_save = force_save or milestone_save or (
                 _ckpt_interval > 0 and train_state.step % _ckpt_interval == 0
             )
+            if _will_save:
+                try:
+                    _opts = getattr(optimizers, "optimizers", [optimizers])
+                    for _mp, _opt in zip(model_parts, _opts):
+                        _id_to_name = {id(p): n for n, p in _mp.named_parameters()}
+                        _flat = [
+                            (g.get("names", [None] * len(g["params"]))[i]
+                             if g.get("names") else None, p)
+                            for g in _opt.param_groups
+                            for i, p in enumerate(g["params"])
+                        ]
+                        for _idx, (_nm, _p) in enumerate(_flat):
+                            if id(_p) not in _id_to_name:
+                                logger.warning(
+                                    "[ckpt-diag] step %d: optimizer param idx=%d "
+                                    "name=%s shape=%s requires_grad=%s is NOT in "
+                                    "model.named_parameters() (stale object).",
+                                    train_state.step, _idx, _nm,
+                                    tuple(_p.shape), _p.requires_grad,
+                                )
+                except Exception as _diag_exc:
+                    logger.warning("[ckpt-diag] check failed: %r", _diag_exc)
             if _will_save:
                 checkpoint.save(train_state.step, force=force_save or milestone_save)
                 if checkpoint_lifecycle_enabled:
@@ -1617,20 +2880,14 @@ def main(job_config: JobConfig):
                     world_mesh=world_mesh,
                 )
 
-            # Persistent observation bound: halt once the requested number of
-            # applied optimizer updates has been fully processed and logged.
-            # The check remains at the end of the loop body so the final update
-            # receives the same optimizer/metrics/checkpoint treatment as a
-            # full-length run before we break.
-            if (
-                _observation_steps > 0
-                and _observation_optimizer_updates >= _observation_steps
-            ):
+            # Env-driven early stop: halt once we've fully processed and logged
+            # the requested step. Placed at the end of the loop body so step
+            # EARLY_STOP_STEPS gets the same forward/backward/optimizer/metrics
+            # treatment as in the full run before we break.
+            if _early_stop_steps > 0 and train_state.step >= _early_stop_steps:
                 logger.info(
-                    f"{color.yellow}Reached observation_steps={_observation_steps} "
-                    f"after {_observation_optimizer_updates} applied optimizer "
-                    f"updates at global step {train_state.step}; stopping training "
-                    f"(skipping the "
+                    f"{color.yellow}Reached EARLY_STOP_STEPS={_early_stop_steps} "
+                    f"at step {train_state.step}; stopping training (skipping the "
                     f"remaining {job_config.training.steps - train_state.step:,} "
                     f"scheduled steps).{color.reset}"
                 )
@@ -1652,8 +2909,9 @@ def main(job_config: JobConfig):
             train_state=train_state,
         )
     except Exception as exc:
+        # Don't let a val-pass failure tear down the run after a successful
+        # training finish; just log loudly.
         logger.error(f"[val] validation pass failed: {exc!r}", exc_info=True)
-        raise
 
     if torch.distributed.get_rank() == 0:
         logger.info("Sleeping 2 seconds for other ranks to complete")

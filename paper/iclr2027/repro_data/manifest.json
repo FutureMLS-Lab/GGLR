@@ -1,0 +1,100 @@
+{
+  "schema": "repro-data-v1",
+  "purpose": "Compact inputs for the revised paper figures.",
+  "provenance": {
+    "values_copied_from_real_experiment_outputs": true,
+    "numeric_values_synthesized": false,
+    "table_summaries": "The main rows retain the measured controlled endpoints and geometry. The revised_figures section contains additional endpoint methods, the independent three-seed WikiText-2 evaluation and matching Nemotron-CC-v2 loss, the seed-42 ablation and coefficient measurements, and measured B200 aggregates.",
+    "projection_arrays": "Precomputed final-layer t-SNE coordinates, routes, sample identifiers, and category labels.",
+    "relative_path_rule": "Paths in tsne/metrics.json are relative to the tsne directory."
+  },
+  "privacy_audit": {
+    "absolute_paths_removed": true,
+    "credentials_and_service_accounts_removed": true,
+    "identity_arrays": "Projection arrays contain only de-identified sample identifiers and category labels; no user path or account field is retained.",
+    "checked_formats": ["JSON", "CSV", "NPZ"],
+    "size_limit_bytes": 100000000,
+    "payload_size_bytes": 944900,
+    "size_scope": "Numeric data and metadata files under repro_data, excluding this manifest and rendered figures."
+  },
+  "figure_inputs": {
+    "gglr_method_overview": {
+      "preview": "../figures/gglr_method.png",
+      "provenance": "Rendered from the revised paper's conceptual schematic."
+    },
+    "quality_global": {
+      "input": "paper_tables_current.json",
+      "sections": ["rows", "revised_figures.endpoint_additional_methods"],
+      "fields": ["validation_loss", "global_maxvio_mean"],
+      "preview": "../figures/quality_global.png",
+      "redraw": "quality_global"
+    },
+    "quality_local": {
+      "input": "paper_tables_current.json",
+      "sections": ["rows", "revised_figures.endpoint_additional_methods"],
+      "fields": ["global_maxvio_mean", "tail_65536_maxvio_p95_mean"],
+      "redraw": "quality_local"
+    },
+    "geometry_metrics": {
+      "input": "paper_tables_current.json",
+      "section": "rows",
+      "fields": ["input_separation_mean", "router_row_cosine_mean"],
+      "preview": "../figures/geometry.png",
+      "redraw": "selected_geometry_metrics"
+    },
+    "robustness": {
+      "input": "paper_tables_current.json",
+      "section": "revised_figures.robustness",
+      "fields": ["key", "seed", "validation_loss", "wikitext_perplexity"],
+      "redraw": "robustness"
+    },
+    "ablation": {
+      "input": "paper_tables_current.json",
+      "section": "revised_figures.ablation",
+      "fields": ["group", "label", "validation_loss", "global_maxvio_mean"],
+      "preview": "../figures/ablation.png",
+      "redraw": "ablation"
+    },
+    "sensitivity": {
+      "input": "paper_tables_current.json",
+      "sections": ["revised_figures.ablation", "revised_figures.sensitivity_defaults"],
+      "fields": ["group", "coefficient", "validation_loss", "global_maxvio_mean"],
+      "redraw": "sensitivity"
+    },
+    "b200_efficiency": {
+      "input": "paper_tables_current.json",
+      "section": "revised_figures.b200_efficiency",
+      "fields": ["seconds_per_step", "tokens_per_second_per_gpu"],
+      "preview": "../figures/efficiency.png",
+      "redraw": "efficiency"
+    },
+    "controlled_population_tsne": {
+      "status": "candidate",
+      "metrics": "tsne/metrics.json",
+      "color_ranks": "tsne/color_ranks.csv",
+      "projection_directory": "tsne/controlled",
+      "coordinates_field": "coordinates",
+      "routes_field": "actual_top2",
+      "db_field": "metrics.original.slot0_davies_bouldin",
+      "methods": ["GGLR", "Loss-Free Balancing", "LFB + gain normalization", "Auxiliary-loss balancing", "Online K-means"],
+      "redraw_execution": "plot_population_tsne_latest_completed.py exit=0; visually checked"
+    },
+    "load_profiles": {
+      "input": "paper_tables_current.json",
+      "section": "rows",
+      "fields": ["tail_65536_mard_p95_mean", "tail_65536_maxvio_p95_mean", "worst_maxvio", "worst_maxvio_layer"],
+      "redraw": "selected_load_profiles"
+    },
+    "public_population_tsne": {
+      "status": "candidate",
+      "metrics": "tsne/metrics.json",
+      "color_ranks": "tsne/color_ranks.csv",
+      "projection_directory": "tsne/public",
+      "coordinates_field": "coordinates",
+      "routes_field": "recorded_routes",
+      "db_field": "metrics.original.slot0_davies_bouldin",
+      "models": ["DeepSeek-V4-Flash", "MiniMax-M2.7"],
+      "redraw_execution": "plot_population_tsne_latest_completed.py exit=0; visually checked"
+    }
+  }
+}

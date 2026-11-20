@@ -29,7 +29,7 @@ CONTRACTS = (
 )
 
 
-def prepare_tokens(tokenizer_path, cache_dir=None):
+def prepare_tokens(tokenizer_path, cache_dir=None, *, add_special_tokens=True):
     from datasets import load_dataset
     from transformers import LlamaTokenizerFast, __version__ as transformers_version
 
@@ -39,7 +39,7 @@ def prepare_tokens(tokenizer_path, cache_dir=None):
     # Match flame.data and the checkpoint metric dataloader, including HF's versioned alias.
     tokenizer = LlamaTokenizerFast.from_pretrained(tokenizer_path)
     text = "\n\n".join(dataset["text"])
-    ids = tokenizer(text, add_special_tokens=True, return_tensors="pt").input_ids
+    ids = tokenizer(text, add_special_tokens=add_special_tokens, return_tensors="pt").input_ids
     protocol = {
         "dataset": "Salesforce/wikitext",
         "configuration": "wikitext-2-raw-v1",
@@ -52,7 +52,7 @@ def prepare_tokens(tokenizer_path, cache_dir=None):
         "tokenizer_class": type(tokenizer).__name__,
         "transformers_version": transformers_version,
         "pre_tokenizer": str(tokenizer.backend_tokenizer.pre_tokenizer),
-        "add_special_tokens": True,
+        "add_special_tokens": add_special_tokens,
         "bos_token_id": tokenizer.bos_token_id,
         "eos_token_id": tokenizer.eos_token_id,
         "first_token_ids": ids[0, :8].tolist(),
@@ -63,17 +63,20 @@ def prepare_tokens(tokenizer_path, cache_dir=None):
     return {"input_ids": ids, "protocol": protocol}
 
 
-def load_checkpoint(method, checkpoint_path, device):
+def load_checkpoint(method, checkpoint_path, device, model_module=None, model_config=None):
     import yaml
     import torch.distributed.checkpoint as dcp
     from fla.modules import FusedLinearCrossEntropyLoss
 
-    records = {}
-    for relative_path in CONTRACTS:
-        records.update(yaml.safe_load((FLAME_ROOT / relative_path).read_text())["method_contracts"])
-    record = records[method]
-    owner = importlib.import_module(record["route_module"])
-    config_path = FLAME_ROOT / record["model_config"]
+    if model_module is None or model_config is None:
+        records = {}
+        for relative_path in CONTRACTS:
+            records.update(yaml.safe_load((FLAME_ROOT / relative_path).read_text())["method_contracts"])
+        record = records[method]
+        model_module = model_module or record["route_module"]
+        model_config = model_config or record["model_config"]
+    owner = importlib.import_module(model_module)
+    config_path = FLAME_ROOT / model_config
     config = owner.MoETransformerConfig.from_pretrained(config_path)
     model = owner.MoETransformerForCausalLM(config)
     model.criterion = FusedLinearCrossEntropyLoss(num_chunks=8)
@@ -97,7 +100,7 @@ def load_checkpoint(method, checkpoint_path, device):
         "method": method,
         "checkpoint": str(checkpoint_path),
         "step": int(restored["train_state"]["step"].item()),
-        "model_module": record["route_module"],
+        "model_module": model_module,
         "model_config": str(config_path),
         "checkpoint_model_entries": sum(k.startswith("model.") for k in metadata.state_dict_metadata),
         "loaded_model_entries": len(state),
@@ -114,6 +117,11 @@ def evaluate_wikitext_ppl(model, input_ids, *, context_length=4096, stride=2048,
     device = next(model.parameters()).device
     original_training = model.training
     model.eval()
+    persistent_keys = set(model.state_dict())
+    before = {
+        key: value.detach().cpu().clone()
+        for key, value in model.named_buffers() if key in persistent_keys
+    }
     total_nll = 0.0
     total_targets = 0
     previous_end = 0
@@ -129,7 +137,7 @@ def evaluate_wikitext_ppl(model, input_ids, *, context_length=4096, stride=2048,
             positions = torch.arange(window.size(1), device=device, dtype=torch.int32).unsqueeze(0)
             output = model(
                 input_ids=window, labels=labels, position_ids=positions,
-                use_cache=False, freeze_routing_state=True,
+                use_cache=False, freeze_routing_state=True, is_metrics_probe=True,
                 validation_fused_linear_ce=True,
             )
             targets = int((labels[..., 1:] != -100).sum().item())
@@ -141,6 +149,10 @@ def evaluate_wikitext_ppl(model, input_ids, *, context_length=4096, stride=2048,
             progress(json.dumps({"window": windows, "begin": begin, "end": end, "targets": targets, "mean_nll": nll, "cumulative_targets": total_targets}, sort_keys=True))
             if end == input_ids.size(1) or (max_windows is not None and windows >= max_windows):
                 break
+    changed_buffers = [
+        key for key, value in model.named_buffers()
+        if key in before and not torch.equal(before[key], value.detach().cpu())
+    ]
     model.train(original_training)
     return {
         "context_length": context_length, "stride": stride, "windows": windows,
@@ -149,6 +161,8 @@ def evaluate_wikitext_ppl(model, input_ids, *, context_length=4096, stride=2048,
         "nll_sum": total_nll, "mean_nll": total_nll / total_targets,
         "perplexity": math.exp(total_nll / total_targets),
         "elapsed_seconds": time.perf_counter() - started,
+        "changed_persistent_buffers": changed_buffers,
+        "frozen_persistent_buffers": len(before),
     }
 
 
@@ -159,13 +173,19 @@ def main():
     import yaml
 
     config = yaml.safe_load(parsed.config.read_text())
-    if config.get("operation", "evaluate") == "prepare_tokens":
-        tokenization = config["tokenization"]
-        prepared = prepare_tokens(tokenization["tokenizer_path"], tokenization["cache_dir"])
-        tokens_path = Path(tokenization["tokens_path"])
+    if config.get("prepare_only", False):
+        preparation = config["preparation"]
+        prepared = prepare_tokens(
+            preparation["tokenizer_path"],
+            preparation.get("cache_dir"),
+            add_special_tokens=preparation.get("add_special_tokens", True),
+        )
+        tokens_path = Path(preparation["tokens_path"])
+        tokens_path.parent.mkdir(parents=True, exist_ok=True)
         torch.save(prepared, tokens_path)
-        print(json.dumps({"tokens_path": str(tokens_path), "protocol": prepared["protocol"]}, indent=2), flush=True)
+        print(json.dumps(prepared["protocol"], indent=2), flush=True)
         return
+
     selected_run = config["selected_run"]
     evaluation = config["evaluation"]
     wandb_config = config["wandb"]
@@ -195,13 +215,19 @@ def main():
     )
     exit_code = 1
     try:
-        model, provenance = load_checkpoint(args.method, args.checkpoint, args.device)
+        model, provenance = load_checkpoint(
+            args.method, args.checkpoint, args.device,
+            selected_run.get("model_module"), selected_run.get("model_config"),
+        )
         print(json.dumps({"loaded": provenance}, sort_keys=True), flush=True)
         result = evaluate_wikitext_ppl(
             model, prepared["input_ids"], context_length=args.context_length,
             stride=args.stride, max_windows=args.max_windows,
             progress=lambda line: print(line, flush=True),
         )
+        if torch.device(args.device).type == "cuda":
+            result["torch_cuda_peak_allocated_bytes"] = torch.cuda.max_memory_allocated(args.device)
+            result["torch_cuda_peak_reserved_bytes"] = torch.cuda.max_memory_reserved(args.device)
         run.log({"wikitext/" + key: result[key] for key in ("mean_nll", "perplexity", "shifted_targets", "elapsed_seconds", "complete_test", "windows")})
         exit_code = 0
     finally:
