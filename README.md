@@ -1,8 +1,14 @@
 # GGLR: Geometry-Guided Learnable Router
 
-GGLR is a learned router for mixture-of-experts (MoE) language models. This repository contains the training and evaluation code, experiment recipes, and measured inputs for redrawing selected paper figures on CPU.
+GGLR is a learned router for mixture-of-experts language models. The eight-method comparison uses a 1.7B model with 16 MoE layers, 32 experts per layer, and two selected experts per token.
 
-[Redraw figures](#redraw-figures) · [Prepare data](#prepare-nemotron-cc-v2-data) · [Train GGLR](#train-gglr) · [Reproduction map](paper/iclr2027/README.md)
+Compact plots and summary tables use bundled measured data and cached coordinates on CPU. Training requires the prepared Nemotron-CC-v2 dataset and a matching tokenizer. Frozen checkpoint scoring also requires matching external model weights.
+
+* Inspect the controlled validation loss and expert-load balance summary in [Recorded endpoint results](#recorded-endpoint-results).
+* Browse the paper figures and their inputs in the [reproduction map](paper/iclr2027/README.md).
+* Reproduce CPU figures and tables from bundled inputs in [Redraw figures](#redraw-figures).
+* Prepare external data and run model workflows in [Prepare Nemotron-CC-v2 data](#prepare-nemotron-cc-v2-data), [Train GGLR](#train-gglr), and [Frozen Nemotron validation](#frozen-nemotron-validation).
+* Recompute routing geometry from matching model inputs and saved captures in [Geometry recomputation](#geometry-recomputation).
 
 ## How GGLR works
 
@@ -17,11 +23,19 @@ GGLR uses the geometry of the tokens assigned to each expert to guide selection 
 
 ### Recorded endpoint results
 
-At optimizer step 63,579, we evaluated the seed-42 checkpoints on the same held-out Nemotron sequences with routing state frozen. GGLR recorded a loss of **2.2960** and a global **MaxViO** of **0.037**, compared with **2.2974** and **0.608** for Original Loss-Free Balancing (LFB). **MaxViO** summarizes the most overloaded expert relative to uniform load per layer, averaged across layers. In the same recorded protocol, gain-normalized LFB had lower imbalance at the 95th percentile of 65,536-token windows.
+At step 63,579, all eight seed-42 checkpoints were evaluated on the same held-out Nemotron-CC-v2 sequences with routing state frozen. The evaluation scored 100,638,720 next-token targets.
 
-See the [eight-method comparison](paper/iclr2027/figures/quality_global.png), [ablation results](paper/iclr2027/figures/ablation.png), [geometry results](paper/iclr2027/figures/geometry.png), and [efficiency figure](paper/iclr2027/figures/efficiency.png).
+<a href="paper/iclr2027/figures/quality_global.png"><img src="paper/iclr2027/figures/quality_global.png" alt="Validation loss and global MaxViO across eight routing methods at step 63,579" width="850" /></a>
 
-For a result-to-artifact map and the legacy five-method ledger workflow, see [`paper/iclr2027/README.md`](paper/iclr2027/README.md).
+GGLR recorded the lowest validation loss and lowest global MaxViO among the eight compared methods at this endpoint. Global MaxViO measures how far the busiest expert's token count exceeds the mean expert count, relative to that mean. The reported value averages this statistic equally across the 16 MoE layers.
+
+* GGLR reached 2.2960 validation loss and 0.037 global MaxViO.
+* Original Loss-Free Balancing (LFB) reached 2.2974 validation loss and 0.608 global MaxViO.
+
+In the same evaluation, the layer-averaged 95th-percentile MaxViO over 65,536-token windows was 1.051 for LFB with gain normalization and 1.296 for GGLR.
+
+* Generate the supporting local-tail plot `quality_local.png` from bundled measurements in [Redraw figures](#redraw-figures).
+* View structural ablation, geometry, and timing figures in [Figure previews](paper/iclr2027/README.md#figure-previews).
 
 ## Base CPU setup
 
@@ -123,12 +137,24 @@ The preparation command creates the token cache with added special tokens disabl
 
 ## Downstream evaluation
 
-The plan covers HellaSwag, PIQA, ARC-Easy, ARC-Challenge, and SST-2. [`paper.yaml`](validation/downstream/paper.yaml) generates 81 job YAMLs under `outputs/downstream/configs/`. Supply the checkpoint and tokenizer paths in the chosen job YAML. GPU inference with `lm-eval[hf]==0.4.13` writes a `*-results.json` per job under `outputs/downstream/`. [`table_fresh.yaml`](validation/downstream/table_fresh.yaml) aggregates the fresh results to stdout after the plan finishes. Local verification covered job generation and aggregation of bundled scores. GPU inference remains unrun locally.
+The downstream suite evaluates HellaSwag, PIQA, ARC-Easy, ARC-Challenge, and SST-2 using [the downstream paper config](validation/downstream/paper.yaml) and [the fresh aggregation table config](validation/downstream/table_fresh.yaml). Local verification covered job config generation and bundled-score aggregation. GPU inference remains unrun locally.
+
+Generate the 81 job configuration files under `outputs/downstream/configs/`.
+
+```bash
+python validation/downstream/run.py validation/downstream/paper.yaml
+```
+
+Install `lm-eval[hf]==0.4.13`, fill in the matching checkpoint and tokenizer paths in the generated job file, and run one example job. This job covers four tasks and writes `gglr-train42-eval42-main-results.json` under `outputs/downstream/`. The suite groups SST-2 separately.
 
 ```bash
 python -m pip install 'lm-eval[hf]==0.4.13'
-python validation/downstream/run.py validation/downstream/paper.yaml
 python validation/downstream/run.py outputs/downstream/configs/gglr-train42-eval42-main.yaml
+```
+
+Aggregate the completed `outputs/downstream/` directory using the evaluation and training seed requirements in the table config. A complete fresh table requires results from all required generated jobs, and incomplete cells appear until those jobs finish. Bundled downstream observations can be aggregated immediately through [Redraw figures](#redraw-figures).
+
+```bash
 python validation/downstream/aggregate.py validation/downstream/table_fresh.yaml
 ```
 

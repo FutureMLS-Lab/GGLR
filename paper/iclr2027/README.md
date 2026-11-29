@@ -21,15 +21,30 @@ python paper/iclr2027/figures/plot_results.py \
 
 ## Figure previews
 
-- [Method schematic](figures/gglr_method.png)
-- [Eight-method comparison](figures/quality_global.png)
-- [Ablation preview](figures/ablation.png)
-- [Geometry](figures/geometry.png) and [efficiency](figures/efficiency.png)
+The measured previews and corresponding redraws use the same recorded values. Some redraws use different layouts.
+
+* [GGLR routing method schematic](figures/gglr_method.png) illustrates geometry-guided selection and updates to the learned router weights.
+* [Seed-42 eight-method endpoint comparison](figures/quality_global.png) plots validation loss and global MaxViO at step 63,579.
+* [Seed-42 structural ablations](figures/ablation.png) reports ablation checkpoints evaluated at step 63,579.
+* [Controlled-run geometry diagnostics](figures/geometry.png) summarizes measurements from 8,192 sampled tokens.
+* [Training efficiency timing](figures/efficiency.png) records steps 51–100 of single runs on four B200 GPUs at seed 43, where GGLR reached 156,265 tokens/s/GPU and Original LFB reached 161,975 tokens/s/GPU.
+
+Cached t-SNE projections are stored in the repository as coordinate files and can be redrawn through [Figure and table inputs](#figure-and-table-inputs). Controlled-run and public-model projections cover distinct layers and serve as visual illustrations. See [Earlier and revised results](#earlier-and-revised-results) for repeat-seed coverage and archived table provenance.
 
 ## Earlier and revised results
 
-- The [historical ledger](anonymous_moe_paper_results.md) and [CSV](repro_data/paper_tables_current.csv) preserve the earlier five-method comparison. The earlier figure command reads the Markdown ledger.
-- The [revised JSON](repro_data/paper_tables_current.json) is the default input to `plot_results.py`. It adds three endpoint methods and includes seed repeats, ablations, sensitivity, efficiency, load profiles, and geometry.
+The two `paper_tables_current` files contain measurements from different comparison sets.
+
+* [Revised eight-method table JSON](repro_data/paper_tables_current.json) supplies the default measurements for the current figure script.
+* [Historical five-method reference CSV](repro_data/paper_tables_current.csv) stores an earlier five-method reference table.
+* [Historical three-figure results ledger](anonymous_moe_paper_results.md) supplies the input read by the legacy three-figure command.
+
+The eight-method endpoint comparison covers training seed 42 at step 63,579. Recorded multi-seed comparisons across training seeds 42–44 cover GGLR, Original LFB, and gain-normalized LFB.
+
+* Six Frozen Nemotron validation configs for seeds 43 and 44 across those three methods live in [the H100 validation config directory](../../flame/configs/anonymous_moe_open_source_d004_h100_validation/) and point to matched external checkpoints.
+* Formal repeat-training configs for seed 43 exist for Original LFB and gain-normalized LFB in [the formal v1 training recipe directory](../../flame/configs/anonymous_moe_open_source_d004_formal_v1_runs/).
+
+Validation configs specify how to score a matched checkpoint.
 
 ## Formal training recipes
 
