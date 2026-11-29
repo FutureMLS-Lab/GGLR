@@ -34,7 +34,7 @@ Each row below comes from the `checkpoint.path` in the current five checkpoint-m
 
 ### 0.0.2 Current GGLR concept figure
 
-The current GGLR concept figure is a paper asset outside the public package. The paper's `fig:gglr_overview` is a cross-column conceptual illustration, not a two-dimensional projection of training hidden states or a measured loss surface. The asset is not submitted here; the public package keeps only this results ledger and the plotting entry point.
+The bundled [GGLR method schematic](figures/gglr_method.png) illustrates geometry-guided expert selection and updates to the learned router weights. It depicts the mechanism conceptually. Measured quality, load, and geometry figures use the inputs described in the [reproduction map](README.md).
 
 ### 0.1 Current implementation contract
 
