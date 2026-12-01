@@ -1,4 +1,8 @@
-# GGLR: Geometry-Guided Learnable Router
+<h1 align="center">GGLR: Geometry-Guided Learnable Router</h1>
+
+<p align="center">
+  <a href="paper/iclr2027/figures/gglr_method.png"><img src="paper/iclr2027/figures/gglr_method.png" width="760" alt="Schematic of GGLR expert selection and router updates"></a>
+</p>
 
 GGLR is a learned router for mixture-of-experts language models. The eight-method comparison uses a 1.7B model with 16 MoE layers, 32 experts per layer, and two selected experts per token.
 
@@ -18,8 +22,6 @@ GGLR uses the geometry of the tokens assigned to each expert to guide selection 
 - The router computes **output weights** for the selected experts using the unit raw input direction.
 - For each nonempty expert, a **moving average** estimates its centroid from raw inputs assigned across ranks and accumulated batches.
 - Each **router update** combines the task optimizer's displacement with a displacement toward the centered centroid directions.
-
-[<img src="paper/iclr2027/figures/gglr_method.png" width="560" alt="Schematic of GGLR expert selection and router updates">](paper/iclr2027/figures/gglr_method.png)
 
 ### Recorded endpoint results
 
