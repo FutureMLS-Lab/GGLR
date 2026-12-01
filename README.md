@@ -24,7 +24,6 @@ GGLR uses the geometry of the tokens assigned to each expert to guide selection 
 - To **select two experts**, the router centers each token's hidden state at the mean expert centroid and scales it by the experts' shared root-mean-square radius.
 - The router computes **output weights** for the selected experts using the unit raw input direction.
 - For each nonempty expert, a **moving average** estimates its centroid from raw inputs assigned across ranks and accumulated batches.
-- Each **router update** combines the task optimizer's displacement with a displacement toward the centered centroid directions.
 
 When the direct router update executes on a processed interval from pre-update router state $\mathbf W_{\mathrm{pre}}$ and interval-start target $\mathbf T^{\mathrm{pre}}$, let $\mathbf W^{\mathrm{opt}}$ denote the router state after the task optimizer update on that interval, and let $\mathbf T^{\mathrm{post}}$ denote the target-direction matrix formed from the updated EMA means after that interval. GGLR combines the optimizer displacement with the change in target directions on that executed update,
 
