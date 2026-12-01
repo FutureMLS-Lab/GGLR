@@ -4,7 +4,7 @@
   <a href="paper/iclr2027/figures/gglr_method.png"><img src="paper/iclr2027/figures/gglr_method.png" width="760" alt="Schematic of GGLR expert selection and router updates"></a>
 </p>
 
-GGLR is a learned router for mixture-of-experts language models. The eight-method comparison uses a 1.7B model with 16 MoE layers, 32 experts per layer, and two selected experts per token.
+GGLR is a learned router for mixture-of-experts language models. The eight-method comparison uses a 1.79B model with 16 MoE layers, 32 experts per layer, and two selected experts per token.
 
 - Total parameters: 1,785,496,576
 - Parameters excluding shared embedding: 1,653,113,856
@@ -25,6 +25,14 @@ GGLR uses the geometry of the tokens assigned to each expert to guide selection 
 - The router computes **output weights** for the selected experts using the unit raw input direction.
 - For each nonempty expert, a **moving average** estimates its centroid from raw inputs assigned across ranks and accumulated batches.
 - Each **router update** combines the task optimizer's displacement with a displacement toward the centered centroid directions.
+
+When the direct router update executes on a processed interval from pre-update router state $\mathbf W_{\mathrm{pre}}$ and interval-start target $\mathbf T^{\mathrm{pre}}$, let $\mathbf W^{\mathrm{opt}}$ denote the router state after the task optimizer update on that interval, and let $\mathbf T^{\mathrm{post}}$ denote the target-direction matrix formed from the updated EMA means after that interval. GGLR combines the optimizer displacement with the change in target directions on that executed update,
+
+$$
+\mathbf W_{\mathrm{post}}=\mathbf W_{\mathrm{pre}}+(1-\lambda)\bigl(\mathbf W^{\mathrm{opt}}-\mathbf W_{\mathrm{pre}}\bigr)+\lambda\bigl(\mathbf T^{\mathrm{post}}-\mathbf T^{\mathrm{pre}}\bigr),
+$$
+
+with $\lambda=0.5$ in our experiments.
 
 ### Recorded endpoint results
 
@@ -70,6 +78,8 @@ The last two commands print the 40-cell downstream accuracy table and the B200 t
 ## Prepare Nemotron-CC-v2 data
 
 Request access to [nvidia/Nemotron-CC-v2](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2) and make `HF_TOKEN` available in your environment.
+
+The [D004 archive](https://huggingface.co/datasets/B4RryG/charlie-moe-nemotroncc-d004) contains ordered training and validation manifests, metadata, and checkpoints. The manifests use historical cluster paths; preserve their order and map the paths when moving the data.
 
 The [download config](flame/configs/data_preparation/download_nemotron.json) selects Parquet files and writes them with a manifest under `data/nemotron-raw`. The [shuffle config](flame/configs/data_preparation/shuffle_nemotron.json) uses seed 42 to group and shuffle the documents, holds out group 29, and writes shards with `training_files.txt` and `validation_files.txt` under `data/nemotron-shuffled`.
 
@@ -143,6 +153,27 @@ The preparation command creates the token cache with added special tokens disabl
 ## Downstream evaluation
 
 The downstream suite evaluates HellaSwag, PIQA, ARC-Easy, ARC-Challenge, and SST-2 using [the downstream paper config](validation/downstream/paper.yaml) and [the fresh aggregation table config](validation/downstream/table_fresh.yaml). Local verification covered job config generation and bundled-score aggregation. GPU inference remains unrun locally.
+
+We evaluate all eight routing methods zero-shot at the step-63,579 training endpoint on HellaSwag, PIQA, ARC-Easy, ARC-Challenge, and SST-2, averaging each checkpoint over three shared evaluation seeds. On the shared training seed (Run A) across all eight methods, GGLR attains the highest accuracy on ARC-Easy (56.187%) and ARC-Challenge (25.939%). Across three matched training seeds (Runs A, B, and C) for the three multi-seed methods, GGLR attains the highest equal-weight mean on four of the five tasks: HellaSwag (35.640%), ARC-Easy (54.924%), ARC-Challenge (26.451%), and SST-2 (51.147%); Original LFB leads on PIQA (69.659%).
+
+Zero-shot downstream accuracy (%) at step 63,579. Each checkpoint's accuracy is averaged over three shared evaluation seeds, distinct from training seeds. Higher is better; bold values mark the highest accuracy in each column within each block.
+
+| Shared training seed (Run A; all eight methods) | HellaSwag | PIQA | ARC-Easy | ARC-Challenge | SST-2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Auxiliary-loss balancing | 35.471 | 69.587 | 54.209 | 25.853 | 49.083 |
+| Original LFB | 35.531 | **70.131** | 55.051 | 24.147 | 49.885 |
+| LFB + gain normalization | **35.780** | 69.097 | 54.040 | 25.427 | 49.083 |
+| Online K-means | 35.023 | 69.532 | 53.872 | 24.744 | **51.032** |
+| Global-batch LBL | 35.332 | 69.206 | 53.030 | 24.659 | 49.083 |
+| Original LFB + SimBal | 35.053 | 68.988 | 53.830 | 25.427 | 49.083 |
+| AC, previous-layer MAD | 26.648 | 53.047 | 29.251 | 20.478 | 48.968 |
+| GGLR | 35.720 | 69.967 | **56.187** | **25.939** | 50.459 |
+
+| Three matched training seeds (Runs A, B, and C equal-weight mean) | HellaSwag | PIQA | ARC-Easy | ARC-Challenge | SST-2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original LFB | 35.325 | **69.659** | 54.251 | 24.602 | 50.344 |
+| LFB + gain normalization | 35.405 | 69.314 | 54.195 | 25.256 | 49.350 |
+| GGLR | **35.640** | 69.097 | **54.924** | **26.451** | **51.147** |
 
 Generate the 81 job configuration files under `outputs/downstream/configs/`.
 
