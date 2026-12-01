@@ -6,6 +6,9 @@
 
 GGLR is a learned router for mixture-of-experts language models. The eight-method comparison uses a 1.7B model with 16 MoE layers, 32 experts per layer, and two selected experts per token.
 
+- Total parameters: 1,785,496,576
+- Parameters excluding shared embedding: 1,653,113,856
+
 Compact plots and summary tables use bundled measured data and cached coordinates on CPU. Training requires the prepared Nemotron-CC-v2 dataset and a matching tokenizer. Frozen checkpoint scoring also requires matching external model weights.
 
 * Inspect the controlled validation loss and expert-load balance summary in [Recorded endpoint results](#recorded-endpoint-results).
