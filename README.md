@@ -4,7 +4,7 @@
   <a href="paper/iclr2027/figures/gglr_method.png"><img src="paper/iclr2027/figures/gglr_method.png" width="760" alt="Schematic of GGLR expert selection and router updates"></a>
 </p>
 
-GGLR is a learned router for mixture-of-experts language models. The eight-method comparison uses a 1.79B model with 16 MoE layers, 32 experts per layer, and two selected experts per token.
+GGLR is a learned router for mixture-of-experts language models. Each of the eight routing methods was trained on approximately 100 billion tokens from Nemotron-CC-v2. Each model has 16 MoE layers with 32 experts per layer and selects two experts per token.
 
 - Total parameters: 1,785,496,576
 - Parameters excluding shared embedding: 1,653,113,856
